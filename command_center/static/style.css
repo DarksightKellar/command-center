@@ -198,6 +198,44 @@ main {
     outline-offset: 2px;
 }
 
+/* Toggle target — animated show/hide for forms */
+.toggle-target {
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.3s ease, opacity 0.25s ease, margin 0.25s ease;
+    margin-bottom: 0;
+}
+
+.toggle-target:not(.hidden) {
+    max-height: 800px;
+    opacity: 1;
+    margin-bottom: 1rem;
+}
+
+/* Toggle group — button flush against form, no visible gap */
+.toggle-group {
+    margin-bottom: 0;
+}
+
+.toggle-group .toggle-btn {
+    border-radius: 6px 6px 0 0;
+    margin-bottom: 0;
+}
+
+.toggle-group .toggle-target {
+    border-top: none;
+    border-radius: 0 0 6px 6px;
+    margin-top: 0;
+}
+
+.toggle-group .toggle-target:not(.hidden) {
+    border: 1px solid var(--border);
+    border-top: none;
+    padding: 1rem;
+    background: var(--card-bg);
+}
+
 /* Forms */
 .form-group {
     margin-bottom: 0.75rem;

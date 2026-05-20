@@ -119,8 +119,11 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
 
 
 def _get_kanban_tasks(board_slug: str) -> list[dict]:
-    """Return active kanban tasks by reading the kanban SQLite DB directly."""
-    import json
+    """Return active kanban tasks by reading the kanban SQLite DB directly.
+    
+    Returns list of dicts with: id, title, status, assignee, workspace_path.
+    workspace_path is the resolved path (strips 'worktree:' or 'dir:' prefix).
+    """
     import pathlib
     import sqlite3
 
@@ -132,12 +135,29 @@ def _get_kanban_tasks(board_slug: str) -> list[dict]:
         conn = sqlite3.connect(str(db_path))
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT id, title, status, assignee, created_at "
+            "SELECT id, title, status, assignee, workspace_kind, workspace_path, body "
             "FROM tasks WHERE status NOT IN ('done', 'archived') "
             "ORDER BY created_at DESC"
         ).fetchall()
         conn.close()
-        return [dict(r) for r in rows]
+        tasks = []
+        for r in rows:
+            d = dict(r)
+            # Resolve workspace_path
+            wsp = d.get("workspace_path") or ""
+            if wsp.startswith("worktree:"):
+                wsp = wsp[len("worktree:"):]
+            elif wsp.startswith("dir:"):
+                wsp = wsp[len("dir:"):]
+            d["workspace_path"] = wsp
+            # Extract branch name from body
+            body = d.get("body") or ""
+            for line in body.split("\n"):
+                if line.startswith("BRANCH:"):
+                    d["branch"] = line.split(":", 1)[1].strip()
+                    break
+            tasks.append(d)
+        return tasks
     except Exception:
         return []
 
@@ -317,8 +337,15 @@ def create_app(db: Database) -> FastAPI:
 
         # Kanban tasks for this project
         kanban_tasks: list[dict] = []
+        kanban_status: dict[str, str] = {}  # branch → status, workspace_path → status
         if project.kanban_board_slug:
             kanban_tasks = _get_kanban_tasks(project.kanban_board_slug)
+            for t in kanban_tasks:
+                status = t.get("status", "todo")
+                if t.get("branch"):
+                    kanban_status[t["branch"]] = status
+                if t.get("workspace_path"):
+                    kanban_status[t["workspace_path"]] = status
 
         return _render(
             "project_detail.html", env, request,
@@ -326,6 +353,7 @@ def create_app(db: Database) -> FastAPI:
             worktrees=db_worktrees,
             git_status=git_status,
             kanban_tasks=kanban_tasks,
+            kanban_status=kanban_status,
             messages=threaded,
         )
 
