@@ -266,6 +266,17 @@ main {
 /* Utility */
 .hidden { display: none; }
 
+/* Override display:none for toggle-target — animate via max-height/opacity */
+.toggle-target.hidden {
+    display: block;
+    max-height: 0;
+    opacity: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+}
+
 .empty-state {
     text-align: center;
     padding: 3rem 0;
