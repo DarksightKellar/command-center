@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -18,6 +19,8 @@ from command_center.worktrees import WorktreeStore
 # Overridable for tests
 SELF_REPO_PATH: str | None = None
 SELF_REPO_URL = "https://github.com/DarksightKellar/command-center"
+RATE_LIMIT_REQUESTS = 100
+RATE_LIMIT_WINDOW_SECONDS = 60.0
 
 
 def _render(
@@ -56,6 +59,22 @@ def create_app(db: Database) -> FastAPI:
         yield
 
     app = FastAPI(title="Command Center", lifespan=lifespan)
+    request_timestamps_by_ip: dict[str, list[float]] = {}
+
+    @app.middleware("http")
+    async def ip_rate_limit(request: Request, call_next):
+        client_ip = request.client.host if request.client else "unknown"
+        now = monotonic()
+
+        timestamps = request_timestamps_by_ip.setdefault(client_ip, [])
+        window_start = now - RATE_LIMIT_WINDOW_SECONDS
+        timestamps[:] = [ts for ts in timestamps if ts > window_start]
+
+        if len(timestamps) >= RATE_LIMIT_REQUESTS:
+            return HTMLResponse("Too Many Requests", status_code=429)
+
+        timestamps.append(now)
+        return await call_next(request)
 
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
     pstore = ProjectStore(db)

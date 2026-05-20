@@ -232,6 +232,17 @@ async def test_inbox_page_loads(client_with_project):
     assert "Inbox" in resp.text
 
 
+@pytest.mark.asyncio
+async def test_rate_limit_allows_first_100_then_returns_429(client):
+    """Rate limiter allows 100 requests per 60s per client IP, then blocks."""
+    for _ in range(100):
+        resp = await client.get("/api/inbox/count")
+        assert resp.status_code == 200
+
+    blocked = await client.get("/api/inbox/count")
+    assert blocked.status_code == 429
+
+
 # ── Self-Registration ────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
