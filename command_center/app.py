@@ -613,4 +613,323 @@ def create_app(db: Database) -> FastAPI:
             })
         return {"messages": result}
 
+    # ── Interrupt Worktree API ────────────────────────────────────────────
+
+    @app.post("/api/projects/{project_name:path}/interrupt")
+    async def api_interrupt(request: Request, project_name: str):
+        """Create an interrupt worktree from master and register it in the DB."""
+        import time
+        import subprocess
+        import json
+
+        # Parse JSON body
+        try:
+            body = await request.json()
+        except json.JSONDecodeError:
+            body = {}
+        purpose = body.get("purpose", "")
+        agent_name = body.get("agent_name", "")
+
+        # 1. Look up project by name
+        project = None
+        for p in await pstore.list_all():
+            if p.name == project_name:
+                project = p
+                break
+        if project is None:
+            return create_json_response({"error": f"project '{project_name}' not found"}, 404)
+
+        repo_path = Path(project.local_path)
+        if not (repo_path / ".git").exists():
+            return create_json_response({"error": "not a git repository"}, 400)
+
+        # 2. Check main branch is clean
+        try:
+            status = subprocess.run(
+                ["git", "status", "--porcelain"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+            )
+            if status.stdout.strip():
+                return create_json_response(
+                    {"error": "main branch has uncommitted changes. Commit or stash first."}, 409
+                )
+        except Exception as e:
+            return create_json_response({"error": f"git status failed: {e}"}, 500)
+
+        # 3. Generate unique branch name with collision retry
+        timestamp = time.strftime("%Y%m%d-%H%M%S")
+        suffix = 0
+        branch = f"cc/interrupt-{timestamp}"
+        wt_path = f"{project.local_path}-interrupt-{timestamp}"
+
+        max_retries = 100
+        while suffix < max_retries:
+            # Check if branch exists
+            check = subprocess.run(
+                ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
+                cwd=str(repo_path), timeout=5,
+            )
+            if check.returncode != 0:
+                break
+            suffix += 1
+            branch = f"cc/interrupt-{timestamp}-{suffix:03d}"
+            wt_path = f"{project.local_path}-interrupt-{timestamp}-{suffix:03d}"
+
+        if suffix >= max_retries:
+            return create_json_response(
+                {"error": "too many branch name collisions"}, 500
+            )
+
+        # 4. Create git worktree
+        try:
+            result = subprocess.run(
+                ["git", "worktree", "add", "-b", branch, wt_path, "master"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+            )
+            if result.returncode != 0:
+                error_msg = result.stderr.strip() or result.stdout.strip()
+                return create_json_response(
+                    {"error": f"git worktree add failed: {error_msg}"}, 500
+                )
+        except Exception as e:
+            return create_json_response({"error": f"git operation failed: {e}"}, 500)
+
+        # 5. Register in DB
+        name = f"interrupt-{timestamp}"
+        if suffix > 0:
+            name = f"interrupt-{timestamp}-{suffix:03d}"
+
+        worktree = await wstore.create(
+            Worktree(
+                project_id=project.id,
+                name=name,
+                path=wt_path,
+                branch=branch,
+                purpose=purpose or "quick interrupt",
+                agent_name=agent_name,
+                status="active",
+            )
+        )
+
+        return create_json_response({
+            "worktree_id": worktree.id,
+            "name": worktree.name,
+            "branch": worktree.branch,
+            "path": worktree.path,
+            "status": worktree.status,
+            "purpose": worktree.purpose,
+        })
+
+    @app.post("/api/projects/{project_name:path}/resume")
+    async def api_resume(request: Request, project_name: str):
+        """Merge the most recent active interrupt and clean up its worktree."""
+        import subprocess
+
+        # 1. Look up project by name
+        project = None
+        for p in await pstore.list_all():
+            if p.name == project_name:
+                project = p
+                break
+        if project is None:
+            return create_json_response({"error": f"project '{project_name}' not found"}, 404)
+
+        # 2. Get most recent active interrupt
+        wt = await wstore.get_active_for_project(project.id)
+        if wt is None:
+            return create_json_response(
+                {"error": f"no active interrupt worktree for '{project_name}'"}, 404
+            )
+
+        repo_path = Path(project.local_path)
+        branch = wt.branch
+        wt_path = wt.path
+
+        # 3. Check if branch has commits on top of master
+        commits = 0
+        try:
+            log = subprocess.run(
+                ["git", "log", f"master..{branch}", "--oneline"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+            )
+            commits = len([l for l in log.stdout.splitlines() if l.strip()])
+        except Exception:
+            pass
+
+        # 4. Merge
+        merge_success = False
+        try:
+            merge = subprocess.run(
+                ["git", "merge", "--no-ff", branch],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+            )
+            if merge.returncode != 0:
+                # Merge conflict — don't delete worktree
+                error_msg = merge.stderr.strip() or merge.stdout.strip()
+                # Try to abort the merge to leave repo clean
+                subprocess.run(
+                    ["git", "merge", "--abort"],
+                    cwd=str(repo_path), capture_output=True, timeout=5,
+                )
+                return create_json_response(
+                    {"error": f"merge conflict: {error_msg}. Resolve manually or 'cc worktree abandon' to discard."},
+                    409,
+                )
+            merge_success = True
+        except subprocess.TimeoutExpired:
+            return create_json_response({"error": "merge timed out"}, 500)
+
+        # 5. Remove worktree from disk
+        wt_removed = False
+        try:
+            wt_remove = subprocess.run(
+                ["git", "worktree", "remove", wt_path, "--force"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+            )
+            wt_removed = wt_remove.returncode == 0
+        except Exception:
+            pass
+
+        # 6. Remove branch
+        try:
+            subprocess.run(
+                ["git", "branch", "-d", branch],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+                check=False,
+            )
+        except Exception:
+            pass
+
+        # 7. Update DB
+        await wstore.update_status(wt.id, "merged")
+
+        return create_json_response({
+            "merged": merge_success,
+            "branch": branch,
+            "commits_merged": commits,
+            "worktree_removed": wt_removed,
+        })
+
+    @app.post("/api/worktrees/{wt_id:int}/abandon")
+    async def api_abandon_worktree(request: Request, wt_id: int):
+        """Discard an interrupt worktree without merging."""
+        import subprocess
+
+        wt = await wstore.get_by_id(wt_id)
+        if wt is None:
+            return create_json_response({"error": "worktree not found"}, 404)
+
+        # Get project for repo path
+        project = await pstore.get_by_id(wt.project_id)
+        if project is None:
+            return create_json_response({"error": "project not found"}, 404)
+
+        repo_path = Path(project.local_path)
+        branch = wt.branch
+        wt_path = wt.path
+
+        # Remove worktree from disk
+        try:
+            subprocess.run(
+                ["git", "worktree", "remove", wt_path, "--force"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+                check=False,
+            )
+        except Exception:
+            pass
+
+        # Force-delete branch
+        try:
+            subprocess.run(
+                ["git", "branch", "-D", branch],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+                check=False,
+            )
+        except Exception:
+            pass
+
+        # Update DB
+        await wstore.update_status(wt.id, "abandoned")
+
+        return create_json_response({
+            "abandoned": True,
+            "branch": branch,
+        })
+
+    @app.get("/api/worktrees")
+    async def api_list_worktrees(
+        request: Request,
+        status: str = "",
+        project: str = "",
+    ):
+        """List worktrees with optional status and project filters."""
+        status_filter = status if status else None
+        project_id = None
+        if project:
+            for p in await pstore.list_all():
+                if p.name == project:
+                    project_id = p.id
+                    break
+            if project_id is None:
+                return {"worktrees": []}
+
+        wts = await wstore.list_all(status=status_filter, project_id=project_id)
+
+        # Enrich with project name
+        result = []
+        for wt in wts:
+            proj = await pstore.get_by_id(wt.project_id)
+            result.append({
+                "id": wt.id,
+                "project_id": wt.project_id,
+                "project_name": proj.name if proj else "unknown",
+                "name": wt.name,
+                "path": wt.path,
+                "branch": wt.branch,
+                "purpose": wt.purpose,
+                "agent_name": wt.agent_name,
+                "status": wt.status,
+                "created_at": wt.created_at,
+            })
+
+        return {"worktrees": result}
+
+    @app.get("/api/worktrees/current")
+    async def api_worktree_current(request: Request, path: str = ""):
+        """Check if the given path is inside a registered active worktree."""
+        if not path:
+            return {"in_worktree": False, "worktree": None}
+
+        wt = await wstore.find_by_path(path)
+        if wt is None:
+            return {"in_worktree": False, "worktree": None}
+
+        proj = await pstore.get_by_id(wt.project_id)
+        return {
+            "in_worktree": True,
+            "worktree": {
+                "id": wt.id,
+                "project_id": wt.project_id,
+                "project_name": proj.name if proj else "unknown",
+                "name": wt.name,
+                "path": wt.path,
+                "branch": wt.branch,
+                "purpose": wt.purpose,
+                "agent_name": wt.agent_name,
+                "status": wt.status,
+                "created_at": wt.created_at,
+            },
+        }
+
     return app
+
+
+def create_json_response(data: dict, status_code: int = 200):
+    """Return a plain JSON response without template rendering."""
+    import json as _json
+    from fastapi.responses import Response
+    return Response(
+        content=_json.dumps(data, default=str),
+        media_type="application/json",
+        status_code=status_code,
+    )

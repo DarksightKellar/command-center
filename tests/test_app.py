@@ -402,3 +402,410 @@ async def test_merge_branch_route_merges_and_cleans_up_worktree(client_with_git_
     assert detail.status_code == 200
     assert "feature/one" not in detail.text
     assert "needs merge" not in detail.text
+
+
+# ── Interrupt Worktree API ────────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def client_with_git_project(tmp_path: Path):
+    """Client with one project backed by a clean git repo (no existing worktrees)."""
+    import subprocess
+
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    subprocess.run(["git", "init", "-b", "master"], cwd=repo_dir, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=repo_dir, check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=repo_dir, check=True,
+    )
+    (repo_dir / "README.md").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_dir, check=True)
+
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="git-project",
+            repo_url="",
+            local_path=str(repo_dir),
+            description="git-backed project",
+        )
+    )
+
+    app = create_app(db)
+    async with app.router.lifespan_context(app):
+        pass
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+# ── POST /api/projects/<name>/interrupt ───────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_interrupt_api_creates_worktree_and_returns_json(client_with_git_project):
+    """POST /api/projects/git-project/interrupt creates a worktree and returns JSON."""
+    resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "fix login bug", "agent_name": "hermes-worker"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "active"
+    assert data["branch"].startswith("cc/interrupt-")
+    assert "path" in data
+    assert data["worktree_id"] is not None
+
+    # Worktree record exists in DB
+    # Verify via the list endpoint
+    list_resp = await client_with_git_project.get("/api/worktrees")
+    assert list_resp.status_code == 200
+    wts = list_resp.json()["worktrees"]
+    assert len(wts) == 1
+    assert wts[0]["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_interrupt_api_project_not_found(client):
+    """POST /api/projects/unknown/interrupt returns 404."""
+    resp = await client.post(
+        "/api/projects/unknown/interrupt",
+        json={"purpose": "test"},
+    )
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_interrupt_api_dirty_main_branch_rejected(client_with_git_project, tmp_path):
+    """POST interrupt when main branch has uncommitted changes returns 409."""
+    # Look up the project's repo path
+    import subprocess
+    from pathlib import Path
+
+    # Dirtify the repo: modify README.md
+    repo_dir = tmp_path / "repo"
+    (repo_dir / "README.md").write_text("dirty\n", encoding="utf-8")
+
+    resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "should fail"},
+    )
+    assert resp.status_code == 409
+    assert "error" in resp.json()
+
+
+@pytest.mark.asyncio
+async def test_interrupt_api_branch_collision_retries(client_with_git_project, tmp_path):
+    """Branch name collision retries with incremented timestamp."""
+    import subprocess
+    import time
+
+    # Create many branches that would collide with current timestamp
+    repo_dir = tmp_path / "repo"
+
+    # Get current timestamp prefix
+    timestamp = time.strftime("%Y%m%d-%H%M%S")
+
+    # Create 3 branches with the same prefix but different suffixes
+    for i in range(3):
+        branch = f"cc/interrupt-{timestamp}-{i:03d}"
+        subprocess.run(
+            ["git", "branch", branch, "master"],
+            cwd=repo_dir, check=True,
+        )
+
+    # This should still succeed by finding a unique suffix
+    resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "collision test"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["branch"].startswith("cc/interrupt-")
+
+
+# ── POST /api/projects/<name>/resume ──────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_resume_api_merges_and_cleans_up(client_with_git_project, tmp_path):
+    """Full interrupt→resume cycle: create, commit, merge, cleanup."""
+    import subprocess
+    import json as _json
+
+    # 1. Create interrupt
+    interrupt_resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "test resume", "agent_name": "test-agent"},
+    )
+    assert interrupt_resp.status_code == 200
+    interrupt_data = interrupt_resp.json()
+    wt_path = interrupt_data["path"]
+    branch = interrupt_data["branch"]
+
+    # 2. Make a commit in the worktree
+    wt_dir = Path(wt_path)
+    assert wt_dir.exists()
+    (wt_dir / "feature.txt").write_text("new feature\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=wt_dir, check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=wt_dir, check=True,
+    )
+    subprocess.run(["git", "add", "feature.txt"], cwd=wt_dir, check=True)
+    subprocess.run(
+        ["git", "commit", "-m", "feature from interrupt"],
+        cwd=wt_dir, check=True,
+    )
+
+    # 3. Resume
+    resume_resp = await client_with_git_project.post(
+        "/api/projects/git-project/resume",
+        json={},
+    )
+    assert resume_resp.status_code == 200
+    resume_data = resume_resp.json()
+    assert resume_data["merged"] is True
+    assert resume_data["worktree_removed"] is True
+
+    # 4. Worktree should be gone
+    assert not wt_dir.exists()
+
+    # 5. Verify merge in git log
+    repo_dir = tmp_path / "repo"
+    log = subprocess.run(
+        ["git", "log", "master", "--format=%s"],
+        capture_output=True, text=True, cwd=repo_dir, timeout=5,
+    )
+    assert "feature from interrupt" in log.stdout
+
+
+@pytest.mark.asyncio
+async def test_resume_api_no_active_interrupt(client_with_git_project):
+    """Resume with no active interrupt returns 404."""
+    resp = await client_with_git_project.post(
+        "/api/projects/git-project/resume",
+        json={},
+    )
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_resume_api_merge_conflict_returns_409(client_with_git_project, tmp_path):
+    """Merge conflict on resume returns 409 and preserves worktree."""
+    import subprocess
+
+    # 1. Create interrupt
+    interrupt_resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "conflict test"},
+    )
+    assert interrupt_resp.status_code == 200
+    interrupt_data = interrupt_resp.json()
+    wt_path = interrupt_data["path"]
+
+    # 2. Create conflicting changes: modify same file in master and worktree
+    repo_dir = tmp_path / "repo"
+    (repo_dir / "shared.txt").write_text("master version\n", encoding="utf-8")
+    subprocess.run(["git", "add", "shared.txt"], cwd=repo_dir, check=True)
+    subprocess.run(
+        ["git", "commit", "-m", "master change"],
+        cwd=repo_dir, check=True,
+    )
+
+    wt_dir = Path(wt_path)
+    (wt_dir / "shared.txt").write_text("interrupt version\n", encoding="utf-8")
+    subprocess.run(["git", "add", "shared.txt"], cwd=wt_dir, check=True)
+    subprocess.run(
+        ["git", "commit", "-m", "interrupt change"],
+        cwd=wt_dir, check=True,
+    )
+
+    # 3. Resume — should get conflict
+    resume_resp = await client_with_git_project.post(
+        "/api/projects/git-project/resume",
+        json={},
+    )
+    assert resume_resp.status_code == 409
+    assert "error" in resume_resp.json()
+
+    # 4. Worktree should still exist
+    assert wt_dir.exists()
+
+    # 5. Abort any in-progress merge
+    subprocess.run(
+        ["git", "merge", "--abort"],
+        cwd=repo_dir, capture_output=True, timeout=5,
+    )
+
+
+# ── POST /api/worktrees/<id>/abandon ──────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_abandon_api_discards_worktree(client_with_git_project, tmp_path):
+    """Abandoning an interrupt discards the worktree and branch without merging."""
+    import subprocess
+
+    # 1. Create interrupt
+    interrupt_resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "to abandon"},
+    )
+    assert interrupt_resp.status_code == 200
+    interrupt_data = interrupt_resp.json()
+    wt_id = interrupt_data["worktree_id"]
+    wt_path = interrupt_data["path"]
+    branch = interrupt_data["branch"]
+
+    # 2. Make a commit
+    wt_dir = Path(wt_path)
+    (wt_dir / "draft.txt").write_text("discard me\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=wt_dir, check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=wt_dir, check=True,
+    )
+    subprocess.run(["git", "add", "draft.txt"], cwd=wt_dir, check=True)
+    subprocess.run(
+        ["git", "commit", "-m", "draft"],
+        cwd=wt_dir, check=True,
+    )
+
+    # 3. Abandon
+    abandon_resp = await client_with_git_project.post(
+        f"/api/worktrees/{wt_id}/abandon",
+        json={},
+    )
+    assert abandon_resp.status_code == 200
+    data = abandon_resp.json()
+    assert data["abandoned"] is True
+
+    # 4. Worktree gone
+    assert not wt_dir.exists()
+
+    # 5. Branch gone
+    repo_dir = tmp_path / "repo"
+    branch_list = subprocess.run(
+        ["git", "branch", "--format=%(refname:short)"],
+        capture_output=True, text=True, cwd=repo_dir, timeout=5,
+    )
+    assert branch not in branch_list.stdout
+
+
+@pytest.mark.asyncio
+async def test_abandon_api_not_found(client):
+    """Abandon with invalid worktree id returns 404."""
+    resp = await client.post(
+        "/api/worktrees/999/abandon",
+        json={},
+    )
+    assert resp.status_code == 404
+
+
+# ── GET /api/worktrees ────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_list_worktrees_api(client_with_git_project):
+    """GET /api/worktrees returns all active worktrees by default."""
+    # Create an interrupt
+    await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "first"},
+    )
+
+    resp = await client_with_git_project.get("/api/worktrees")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["worktrees"]) == 1
+    assert data["worktrees"][0]["status"] == "active"
+    assert data["worktrees"][0]["project_name"] == "git-project"
+
+
+@pytest.mark.asyncio
+async def test_list_worktrees_api_with_status_filter(client_with_git_project):
+    """GET /api/worktrees?status=active filters by status."""
+    # Create an interrupt
+    await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "active one"},
+    )
+
+    resp = await client_with_git_project.get("/api/worktrees?status=active")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["worktrees"]) == 1
+
+    resp = await client_with_git_project.get("/api/worktrees?status=merged")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["worktrees"]) == 0
+
+
+@pytest.mark.asyncio
+async def test_list_worktrees_api_with_project_filter(client_with_git_project):
+    """GET /api/worktrees?project=name filters by project."""
+    await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "test"},
+    )
+
+    resp = await client_with_git_project.get("/api/worktrees?project=git-project")
+    assert resp.status_code == 200
+    assert len(resp.json()["worktrees"]) == 1
+
+    resp = await client_with_git_project.get("/api/worktrees?project=other")
+    assert resp.status_code == 200
+    assert len(resp.json()["worktrees"]) == 0
+
+
+# ── GET /api/worktrees/current ────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_worktree_status_api_inside_worktree(client_with_git_project):
+    """GET /api/worktrees/current with cwd inside a worktree returns match."""
+    # Create interrupt
+    interrupt_resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "status test"},
+    )
+    assert interrupt_resp.status_code == 200
+    wt_path = interrupt_resp.json()["path"]
+
+    resp = await client_with_git_project.get(
+        f"/api/worktrees/current?path={wt_path}"
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["in_worktree"] is True
+    assert data["worktree"] is not None
+    assert data["worktree"]["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_worktree_status_api_outside_worktree(client_with_git_project):
+    """GET /api/worktrees/current with cwd outside returns no match."""
+    resp = await client_with_git_project.get(
+        "/api/worktrees/current?path=/tmp/not-a-worktree"
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["in_worktree"] is False
+    assert data["worktree"] is None
