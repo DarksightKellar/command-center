@@ -1,7 +1,9 @@
 """FastAPI application factory."""
 
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -56,6 +58,25 @@ def create_app(db: Database) -> FastAPI:
         yield
 
     app = FastAPI(title="Command Center", lifespan=lifespan)
+
+    request_timestamps_by_ip: dict[str, deque[float]] = defaultdict(deque)
+    rate_limit_window_seconds = 60.0
+    rate_limit_requests_per_window = 100
+
+    @app.middleware("http")
+    async def ip_rate_limit_middleware(request: Request, call_next):
+        client_ip = request.client.host if request.client else "unknown"
+        now = monotonic()
+        request_timestamps = request_timestamps_by_ip[client_ip]
+
+        while request_timestamps and request_timestamps[0] <= now - rate_limit_window_seconds:
+            request_timestamps.popleft()
+
+        if len(request_timestamps) >= rate_limit_requests_per_window:
+            return HTMLResponse("Too Many Requests", status_code=429)
+
+        request_timestamps.append(now)
+        return await call_next(request)
 
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
     pstore = ProjectStore(db)
