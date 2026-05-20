@@ -1,28 +1,60 @@
 """FastAPI application factory."""
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
 from command_center.config import TEMPLATES_DIR, STATIC_DIR
 from command_center.db import Database
 from command_center.messages import MessageStore
+from command_center.models import Message, Project, Worktree
 from command_center.projects import ProjectStore
 from command_center.worktrees import WorktreeStore
 
+# Overridable for tests
+SELF_REPO_PATH: str | None = None
+SELF_REPO_URL = "https://github.com/DarksightKellar/command-center"
 
-def _render(template_name: str, env: Environment, request: Request, **kwargs) -> HTMLResponse:
+
+def _render(
+    template_name: str, env: Environment, request: Request, **kwargs
+) -> HTMLResponse:
     """Render a Jinja2 template with the given context."""
     template = env.get_template(template_name)
     return HTMLResponse(template.render(request=request, **kwargs))
 
 
+def _redirect(url: str) -> RedirectResponse:
+    return RedirectResponse(url=url, status_code=303)
+
+
 def create_app(db: Database) -> FastAPI:
     """Build and return the FastAPI application."""
-    app = FastAPI(title="Command Center")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Self-register on startup
+        repo_path = SELF_REPO_PATH or str(
+            Path(__file__).parent.parent.resolve()
+        )
+        pstore = ProjectStore(db)
+        existing = await pstore.list_all()
+        if not any(p.name == "command-center" for p in existing):
+            await pstore.create(
+                Project(
+                    name="command-center",
+                    repo_url=SELF_REPO_URL,
+                    local_path=repo_path,
+                    description="The Command Center itself — project tracking dashboard.",
+                )
+            )
+        yield
+
+    app = FastAPI(title="Command Center", lifespan=lifespan)
 
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
     pstore = ProjectStore(db)
@@ -32,6 +64,8 @@ def create_app(db: Database) -> FastAPI:
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    # ── Dashboard ────────────────────────────────────────────────────────
+
     @app.get("/")
     async def dashboard(request: Request):
         projects = await pstore.list_all()
@@ -39,6 +73,151 @@ def create_app(db: Database) -> FastAPI:
         return _render(
             "dashboard.html", env, request,
             projects=projects, unread_count=unread_count,
+        )
+
+    # ── Projects ─────────────────────────────────────────────────────────
+
+    @app.post("/projects")
+    async def create_project(
+        request: Request,
+        name: str = Form(...),
+        repo_url: str = Form(""),
+        local_path: str = Form(...),
+        description: str = Form(""),
+    ):
+        project = await pstore.create(
+            Project(
+                name=name,
+                repo_url=repo_url,
+                local_path=local_path,
+                description=description,
+            )
+        )
+        return _redirect(f"/projects/{project.id}")
+
+    @app.get("/projects/{project_id}")
+    async def project_detail(request: Request, project_id: int):
+        project = await pstore.get_by_id(project_id)
+        if project is None:
+            return HTMLResponse("Not found", status_code=404)
+
+        worktrees = await wstore.list_by_project(project_id)
+        messages = await mstore.list_by_project(project_id)
+
+        # Expand threads for each message
+        threaded = []
+        for msg in messages:
+            if msg.parent_id is None:
+                thread = await mstore.get_thread(msg.id)
+                threaded.append(thread)
+
+        return _render(
+            "project_detail.html", env, request,
+            project=project,
+            worktrees=worktrees,
+            messages=threaded,
+        )
+
+    # ── Worktrees ────────────────────────────────────────────────────────
+
+    @app.post("/projects/{project_id}/worktrees")
+    async def create_worktree(
+        request: Request,
+        project_id: int,
+        name: str = Form(...),
+        branch: str = Form(...),
+        purpose: str = Form(""),
+        agent_name: str = Form(""),
+    ):
+        project = await pstore.get_by_id(project_id)
+        if project is None:
+            return HTMLResponse("Not found", status_code=404)
+
+        wt_path = f"{project.local_path}/{name}"
+        await wstore.create(
+            Worktree(
+                project_id=project_id,
+                name=name,
+                path=wt_path,
+                branch=branch,
+                purpose=purpose,
+                agent_name=agent_name,
+            )
+        )
+        return _redirect(f"/projects/{project_id}")
+
+    @app.post("/projects/{project_id}/worktrees/{wt_id}/delete")
+    async def delete_worktree(request: Request, project_id: int, wt_id: int):
+        await wstore.delete(wt_id)
+        return _redirect(f"/projects/{project_id}")
+
+    # ── Messages ─────────────────────────────────────────────────────────
+
+    @app.post("/projects/{project_id}/messages")
+    async def post_message(
+        request: Request,
+        project_id: int,
+        sender_type: str = Form(...),
+        agent_name: str = Form(""),
+        content: str = Form(...),
+    ):
+        await mstore.create(
+            Message(
+                project_id=project_id,
+                sender_type=sender_type,
+                agent_name=agent_name,
+                content=content,
+            )
+        )
+        return _redirect(f"/projects/{project_id}")
+
+    @app.post("/messages/{msg_id}/reply")
+    async def reply_to_message(
+        request: Request,
+        msg_id: int,
+        sender_type: str = Form("user"),
+        content: str = Form(...),
+    ):
+        parent = await mstore.get_by_id(msg_id)
+        if parent is None:
+            return HTMLResponse("Not found", status_code=404)
+
+        await mstore.create(
+            Message(
+                project_id=parent.project_id,
+                sender_type=sender_type,
+                agent_name="" if sender_type == "user" else parent.agent_name,
+                content=content,
+                parent_id=msg_id,
+            )
+        )
+        # Redirect back to the project of the parent
+        return _redirect(f"/projects/{parent.project_id}")
+
+    @app.post("/messages/{msg_id}/read")
+    async def mark_read(msg_id: int):
+        await mstore.mark_read(msg_id)
+        return HTMLResponse("OK")
+
+    # ── Inbox ────────────────────────────────────────────────────────────
+
+    @app.get("/inbox")
+    async def inbox(request: Request):
+        unread = await mstore.list_unread()
+        # Resolve project names
+        enriched = []
+        for msg in unread:
+            project_name = "Unknown"
+            if msg.project_id:
+                p = await pstore.get_by_id(msg.project_id)
+                if p:
+                    project_name = p.name
+            enriched.append((msg, project_name))
+
+        return _render(
+            "inbox.html", env, request,
+            messages=enriched,
+            unread_count=len(unread),
         )
 
     return app

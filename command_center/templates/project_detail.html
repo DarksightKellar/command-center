@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="breadcrumb">
+    <a href="/">⚡ Command Center</a> &rsaquo; {{ project.name }}
+</div>
+
+<div class="page-header">
+    <h2>{{ project.name }}</h2>
+    <span class="status-badge status-{{ project.status }}">{{ project.status }}</span>
+</div>
+
+{% if project.description %}
+    <p class="project-desc" style="margin-bottom: 1.5rem; color: var(--text-muted);">{{ project.description }}</p>
+{% endif %}
+
+<div class="project-meta card" style="margin-bottom: 2rem;">
+    <div><strong>Local Path:</strong> <code>{{ project.local_path }}</code></div>
+    {% if project.repo_url %}
+        <div><strong>Repository:</strong> <a href="{{ project.repo_url }}" target="_blank">{{ project.repo_url }}</a></div>
+    {% endif %}
+    <div><strong>Added:</strong> {{ project.created_at }}</div>
+</div>
+
+<!-- Worktrees -->
+<div class="section-header">
+    <h3>🌿 Worktrees</h3>
+    <button class="btn btn-primary" onclick="document.getElementById('add-worktree-form').classList.toggle('hidden')">
+        + New Worktree
+    </button>
+</div>
+
+<div id="add-worktree-form" class="card hidden" style="margin-bottom: 1rem;">
+    <form hx-post="/projects/{{ project.id }}/worktrees" hx-boost="false">
+        <div class="form-group">
+            <label>Name</label>
+            <input type="text" name="name" required placeholder="feature-xyz">
+        </div>
+        <div class="form-group">
+            <label>Branch</label>
+            <input type="text" name="branch" required placeholder="feature-xyz">
+        </div>
+        <div class="form-group">
+            <label>Purpose</label>
+            <input type="text" name="purpose" placeholder="What is this worktree for?">
+        </div>
+        <div class="form-group">
+            <label>Agent</label>
+            <input type="text" name="agent_name" placeholder="hermes">
+        </div>
+        <button type="submit" class="btn btn-primary">Create Worktree</button>
+    </form>
+</div>
+
+<div class="worktree-list">
+    {% if worktrees %}
+        {% for wt in worktrees %}
+            <div class="card worktree-item">
+                <div>
+                    <h4>{{ wt.name }}</h4>
+                    <div class="meta">
+                        <div>🌿 {{ wt.branch }}</div>
+                        {% if wt.purpose %}<div>📝 {{ wt.purpose }}</div>{% endif %}
+                        {% if wt.agent_name %}<div>🤖 {{ wt.agent_name }}</div>{% endif %}
+                        <div style="margin-top: 0.25rem;">
+                            <span class="status-badge status-{{ wt.status }}">{{ wt.status }}</span>
+                        </div>
+                    </div>
+                </div>
+                <form method="POST" action="/projects/{{ project.id }}/worktrees/{{ wt.id }}/delete"
+                      onsubmit="return confirm('Delete worktree {{ wt.name }}?')">
+                    <button class="btn btn-danger" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">✕</button>
+                </form>
+            </div>
+        {% endfor %}
+    {% else %}
+        <div class="empty-state" style="grid-column: 1/-1;">
+            <p>No worktrees yet. Create one to start experimenting.</p>
+        </div>
+    {% endif %}
+</div>
+
+<!-- Messages -->
+<div class="section-header">
+    <h3>💬 Messages</h3>
+    <button class="btn btn-primary" onclick="document.getElementById('new-message-form').classList.toggle('hidden')">
+        + New Message
+    </button>
+</div>
+
+<div id="new-message-form" class="card hidden" style="margin-bottom: 1rem;">
+    <form method="POST" action="/projects/{{ project.id }}/messages">
+        <div class="form-group">
+            <label>From</label>
+            <select name="sender_type" required style="width:100%;padding:0.5rem;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+                <option value="user">You (User)</option>
+                <option value="agent">Agent</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Agent Name</label>
+            <input type="text" name="agent_name" placeholder="hermes">
+        </div>
+        <div class="form-group">
+            <label>Message</label>
+            <textarea name="content" rows="3" required placeholder="Type your message..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Send</button>
+    </form>
+</div>
+
+<div class="messages-section">
+    {% if messages %}
+        {% for thread in messages %}
+            <div class="card message-thread" style="margin-bottom: 1rem;">
+                {% for msg in thread %}
+                    <div class="message message-{{ msg.sender_type }}">
+                        <div class="message-header">
+                            <span class="message-sender">
+                                {% if msg.sender_type == 'agent' and msg.agent_name %}
+                                    🤖 {{ msg.agent_name }}
+                                {% elif msg.sender_type == 'user' %}
+                                    👤 You
+                                {% else %}
+                                    🤖 Agent
+                                {% endif %}
+                            </span>
+                            <span class="message-time">{{ msg.created_at }}</span>
+                        </div>
+                        <div class="message-body">{{ msg.content }}</div>
+                        {% if msg.sender_type == 'agent' and not msg.is_read and msg.id == thread[-1].id %}
+                            <div style="margin-top: 0.5rem;">
+                                <button class="btn"
+                                    hx-post="/messages/{{ msg.id }}/read"
+                                    hx-swap="outerHTML">Mark Read</button>
+                                <button class="btn btn-primary"
+                                    onclick="document.getElementById('reply-form-{{ msg.id }}').classList.toggle('hidden')">Reply</button>
+                            </div>
+                            <div id="reply-form-{{ msg.id }}" class="hidden" style="margin-top: 0.5rem;">
+                                <form method="POST" action="/messages/{{ msg.id }}/reply">
+                                    <input type="hidden" name="sender_type" value="user">
+                                    <textarea name="content" rows="2" required placeholder="Your reply..."
+                                        style="width:100%;padding:0.5rem;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);margin-bottom:0.5rem;"></textarea>
+                                    <button type="submit" class="btn btn-primary">Send Reply</button>
+                                </form>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        {% endfor %}
+    {% else %}
+        <div class="empty-state">
+            <p>No messages yet.</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

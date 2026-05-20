@@ -5,6 +5,8 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from command_center.app import create_app
 from command_center.db import Database
+from command_center.models import Project
+from command_center.projects import ProjectStore
 
 
 @pytest_asyncio.fixture
@@ -12,10 +14,37 @@ async def client(tmp_path):
     db = Database(tmp_path / "test.db")
     await db.initialize()
     app = create_app(db)
+    # Trigger lifespan startup explicitly for testing
+    async with app.router.lifespan_context(app):
+        pass
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
 
+
+@pytest_asyncio.fixture
+async def client_with_project(tmp_path):
+    """Client that already has one project in the database."""
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="test-project",
+            repo_url="https://github.com/user/test",
+            local_path="/tmp/test",
+            description="A test project",
+        )
+    )
+    app = create_app(db)
+    async with app.router.lifespan_context(app):
+        pass
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+# ── Dashboard ────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_dashboard_loads(client):
@@ -26,8 +55,194 @@ async def test_dashboard_loads(client):
 
 
 @pytest.mark.asyncio
-async def test_dashboard_shows_no_projects_when_empty(client):
-    """Dashboard shows a message when no projects exist."""
+async def test_dashboard_shows_self_registered_project(client):
+    """Dashboard shows the self-registered command-center project."""
     resp = await client.get("/")
     assert resp.status_code == 200
-    assert "No projects" in resp.text or "no projects" in resp.text.lower()
+    # The lifespan auto-registers command-center
+    assert "command-center" in resp.text.lower()
+    assert "project tracking dashboard" in resp.text.lower()
+
+
+# ── Create Project ───────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_create_project(client):
+    """POST /projects creates a project and redirects to its detail page."""
+    resp = await client.post(
+        "/projects",
+        data={
+            "name": "new-project",
+            "repo_url": "",
+            "local_path": "/tmp/new",
+            "description": "Fresh project",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code in (302, 303)
+    assert "/projects/" in resp.headers["location"]
+
+
+# ── Project Detail ───────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_project_detail_page(client_with_project):
+    """GET /projects/{id} shows project info."""
+    resp = await client_with_project.get("/projects/1")
+    assert resp.status_code == 200
+    assert "test-project" in resp.text
+    assert "A test project" in resp.text
+
+
+@pytest.mark.asyncio
+async def test_project_detail_404(client):
+    """GET /projects/{id} returns 404 for missing project."""
+    resp = await client.get("/projects/999")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_project_detail_shows_worktree_section(client_with_project):
+    """Project detail page has a worktree section."""
+    resp = await client_with_project.get("/projects/1")
+    assert resp.status_code == 200
+    assert "Worktrees" in resp.text
+
+
+@pytest.mark.asyncio
+async def test_project_detail_shows_messages_section(client_with_project):
+    """Project detail page has a messages section."""
+    resp = await client_with_project.get("/projects/1")
+    assert resp.status_code == 200
+    assert "Messages" in resp.text
+
+
+# ── Create Worktree ──────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_create_worktree_route(client_with_project):
+    """POST /projects/{id}/worktrees creates a worktree."""
+    resp = await client_with_project.post(
+        "/projects/1/worktrees",
+        data={
+            "name": "feature-x",
+            "branch": "feature-x",
+            "purpose": "Testing feature X",
+            "agent_name": "hermes",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code in (302, 303)
+    assert "/projects/1" in resp.headers["location"]
+
+
+# ── Delete Worktree ──────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_delete_worktree_route(client_with_project):
+    """POST /projects/{id}/worktrees/{wt_id}/delete deletes a worktree."""
+    # Create first
+    await client_with_project.post(
+        "/projects/1/worktrees",
+        data={
+            "name": "to-delete",
+            "branch": "to-delete",
+            "purpose": "",
+            "agent_name": "",
+        },
+    )
+    resp = await client_with_project.post(
+        "/projects/1/worktrees/1/delete", follow_redirects=False
+    )
+    assert resp.status_code in (302, 303)
+
+
+# ── Messages ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_post_message(client_with_project):
+    """POST /projects/{id}/messages creates a message."""
+    resp = await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "user",
+            "agent_name": "",
+            "content": "Hello, agent!",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code in (302, 303)
+    assert "/projects/1" in resp.headers["location"]
+
+
+@pytest.mark.asyncio
+async def test_reply_to_message(client_with_project):
+    """POST /messages/{id}/reply creates a threaded reply."""
+    # Create parent message first
+    await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "builder",
+            "content": "Need help with config.",
+        },
+    )
+    resp = await client_with_project.post(
+        "/messages/1/reply",
+        data={
+            "sender_type": "user",
+            "content": "Set API_KEY in .env.",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code in (302, 303)
+
+
+@pytest.mark.asyncio
+async def test_mark_message_read(client_with_project):
+    """POST /messages/{id}/read marks a message as read."""
+    await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "builder",
+            "content": "I'm blocked.",
+        },
+    )
+    resp = await client_with_project.post("/messages/1/read")
+    assert resp.status_code == 200
+
+
+# ── Inbox ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_inbox_page_loads(client_with_project):
+    """GET /inbox renders the inbox page."""
+    await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "builder",
+            "content": "Blocked on setup.",
+        },
+    )
+    resp = await client_with_project.get("/inbox")
+    assert resp.status_code == 200
+    assert "Blocked on setup" in resp.text
+    assert "Inbox" in resp.text
+
+
+# ── Self-Registration ────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_self_registration_adds_only_once(client):
+    """Self-registration happens on startup and doesn't duplicate."""
+    # Refresh the page; still only one command-center project
+    resp = await client.get("/")
+    assert resp.status_code == 200
+    # Verify command-center appears (in nav title + project card)
+    # Should appear more than once but not duplicated
+    count = resp.text.lower().count("command-center")
+    assert count >= 2, f"Expected at least 2 occurrences, got {count}"
+    # Should not appear an excessive number of times (no duplicates)
+    assert count <= 5, f"Too many occurrences: {count}"
