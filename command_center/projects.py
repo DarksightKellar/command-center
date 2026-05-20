@@ -16,14 +16,15 @@ class ProjectStore:
         """Insert a new project and return it with its assigned id."""
         async with self._db.connection() as conn:
             cursor = await conn.execute(
-                """INSERT INTO projects (name, repo_url, local_path, description, status)
-                   VALUES (?, ?, ?, ?, ?)""",
+                """INSERT INTO projects (name, repo_url, local_path, description, status, kanban_board_slug)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
                 (
                     project.name,
                     project.repo_url,
                     project.local_path,
                     project.description,
                     project.status,
+                    project.kanban_board_slug,
                 ),
             )
             await conn.commit()
@@ -36,7 +37,7 @@ class ProjectStore:
         async with self._db.connection() as conn:
             cursor = await conn.execute(
                 "SELECT id, name, repo_url, local_path, description, status, "
-                "created_at, updated_at FROM projects ORDER BY id DESC"
+                "kanban_board_slug, created_at, updated_at FROM projects ORDER BY id DESC"
             )
             rows = await cursor.fetchall()
         return [_row_to_project(r) for r in rows]
@@ -46,7 +47,7 @@ class ProjectStore:
         async with self._db.connection() as conn:
             cursor = await conn.execute(
                 "SELECT id, name, repo_url, local_path, description, status, "
-                "created_at, updated_at FROM projects WHERE id = ?",
+                "kanban_board_slug, created_at, updated_at FROM projects WHERE id = ?",
                 (project_id,),
             )
             row = await cursor.fetchone()
@@ -64,6 +65,16 @@ class ProjectStore:
             )
             await conn.commit()
 
+    async def update_board_slug(self, project_id: int, slug: str | None) -> None:
+        """Update a project's kanban board slug."""
+        async with self._db.connection() as conn:
+            await conn.execute(
+                "UPDATE projects SET kanban_board_slug = ?, updated_at = datetime('now') "
+                "WHERE id = ?",
+                (slug, project_id),
+            )
+            await conn.commit()
+
 
 def _row_to_project(row: tuple) -> Project:
     return Project(
@@ -73,6 +84,7 @@ def _row_to_project(row: tuple) -> Project:
         local_path=row[3],
         description=row[4],
         status=row[5],
-        created_at=row[6],
-        updated_at=row[7],
+        kanban_board_slug=row[6],
+        created_at=row[7],
+        updated_at=row[8],
     )

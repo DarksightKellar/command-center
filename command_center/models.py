@@ -15,6 +15,7 @@ class Project(BaseModel):
     local_path: str
     description: str = ""
     status: str = "active"
+    kanban_board_slug: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 

@@ -72,3 +72,30 @@ async def test_get_by_id_returns_none_for_missing(store):
     """get_by_id returns None when no project matches."""
     result = await store.get_by_id(999)
     assert result is None
+
+
+@pytest.mark.asyncio
+async def test_kanban_board_slug_field(store):
+    """Project can store an optional kanban_board_slug."""
+    p = await store.create(
+        Project(
+            name="has-board",
+            repo_url="",
+            local_path="/tmp/has-board",
+            kanban_board_slug="my-board",
+        )
+    )
+    assert p.kanban_board_slug == "my-board"
+
+    # Retrieve and verify
+    found = await store.get_by_id(p.id)
+    assert found.kanban_board_slug == "my-board"
+
+
+@pytest.mark.asyncio
+async def test_kanban_board_slug_defaults_to_none(store):
+    """Projects without a board slug have it as None."""
+    p = await store.create(
+        Project(name="no-board", repo_url="", local_path="/tmp/no-board")
+    )
+    assert p.kanban_board_slug is None

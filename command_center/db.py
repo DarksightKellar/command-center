@@ -54,6 +54,13 @@ class Database:
         async with aiosqlite.connect(str(self.path)) as db:
             await db.execute("PRAGMA foreign_keys = ON")
             await db.executescript(SCHEMA)
+            # Migration: add kanban_board_slug column if missing
+            try:
+                await db.execute(
+                    "ALTER TABLE projects ADD COLUMN kanban_board_slug TEXT"
+                )
+            except Exception:
+                pass  # Column already exists
             await db.commit()
 
     def connection(self) -> "_ConnectionContext":

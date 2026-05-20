@@ -50,6 +50,7 @@ def create_app(db: Database) -> FastAPI:
                     repo_url=SELF_REPO_URL,
                     local_path=repo_path,
                     description="The Command Center itself — project tracking dashboard.",
+                    kanban_board_slug="command-center",
                 )
             )
         yield
@@ -84,6 +85,7 @@ def create_app(db: Database) -> FastAPI:
         repo_url: str = Form(""),
         local_path: str = Form(...),
         description: str = Form(""),
+        kanban_board_slug: str = Form(""),
     ):
         project = await pstore.create(
             Project(
@@ -91,6 +93,7 @@ def create_app(db: Database) -> FastAPI:
                 repo_url=repo_url,
                 local_path=local_path,
                 description=description,
+                kanban_board_slug=kanban_board_slug if kanban_board_slug else None,
             )
         )
         return _redirect(f"/projects/{project.id}")
@@ -117,6 +120,17 @@ def create_app(db: Database) -> FastAPI:
             worktrees=worktrees,
             messages=threaded,
         )
+
+    @app.post("/projects/{project_id}/board")
+    async def update_board(
+        request: Request,
+        project_id: int,
+        kanban_board_slug: str = Form(""),
+    ):
+        await pstore.update_board_slug(
+            project_id, kanban_board_slug if kanban_board_slug else None
+        )
+        return _redirect(f"/projects/{project_id}")
 
     # ── Worktrees ────────────────────────────────────────────────────────
 

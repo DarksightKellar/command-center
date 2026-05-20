@@ -18,7 +18,30 @@
     {% if project.repo_url %}
         <div><strong>Repository:</strong> <a href="{{ project.repo_url }}" target="_blank">{{ project.repo_url }}</a></div>
     {% endif %}
+    <div>
+        <strong>Kanban Board:</strong>
+        {% if project.kanban_board_slug %}
+            <span class="status-badge status-active">{{ project.kanban_board_slug }}</span>
+            <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;margin-left:0.25rem;"
+                onclick="document.getElementById('edit-board-form').classList.toggle('hidden')">edit</button>
+        {% else %}
+            <span style="color:var(--text-muted);">none set</span>
+            <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;margin-left:0.25rem;"
+                onclick="document.getElementById('edit-board-form').classList.toggle('hidden')">set</button>
+        {% endif %}
+    </div>
     <div><strong>Added:</strong> {{ project.created_at }}</div>
+</div>
+
+<div id="edit-board-form" class="card hidden" style="margin-bottom: 1rem;">
+    <form method="POST" action="/projects/{{ project.id }}/board">
+        <div class="form-group">
+            <label>Kanban Board Slug</label>
+            <input type="text" name="kanban_board_slug" value="{{ project.kanban_board_slug or '' }}"
+                placeholder="e.g. command-center">
+        </div>
+        <button type="submit" class="btn btn-primary">Save</button>
+    </form>
 </div>
 
 <!-- Worktrees -->
