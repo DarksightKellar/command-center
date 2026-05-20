@@ -84,15 +84,10 @@
                 <div>
                     <span style="font-weight:600;">{{ t.title[:100] }}{% if t.title|length > 100 %}…{% endif %}</span>
                     <div style="font-size:0.75rem;color:var(--text-muted);">
-                        {{ t.assignee or 'unassigned' }} · 
+                        {{ t.assignee or 'unassigned' }} ·
                         <span class="status-badge status-{{ 'active' if t.status in ('ready','running') else 'blocked' }}" style="font-size:0.65rem;">{{ t.status }}</span>
                     </div>
                 </div>
-                {% if t.status == 'blocked' %}
-                    <span style="color:var(--danger);font-size:0.75rem;">⚠ blocked</span>
-                {% elif t.status == 'running' %}
-                    <span style="color:var(--accent);font-size:0.75rem;">● running</span>
-                {% endif %}
             </div>
         {% endfor %}
     </div>
