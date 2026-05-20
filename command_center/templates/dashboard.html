@@ -12,7 +12,14 @@
             >
                 ↻ Refresh
             </button>
-            <button class="btn btn-primary" onclick="document.getElementById('add-project-form').classList.toggle('hidden')">
+            <button class="btn btn-primary toggle-btn"
+                type="button"
+                role="button"
+                data-toggle-target="add-project-form"
+                aria-controls="add-project-form"
+                aria-pressed="false"
+                onclick="toggleButtonState(this)">
+                <span class="toggle-indicator" aria-hidden="true">▸</span>
                 + New Project
             </button>
         </div>

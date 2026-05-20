@@ -177,6 +177,27 @@ main {
     color: #fff;
 }
 
+.toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.toggle-btn .toggle-indicator {
+    font-size: 0.8rem;
+    line-height: 1;
+}
+
+.toggle-btn.is-active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.toggle-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 /* Forms */
 .form-group {
     margin-bottom: 0.75rem;

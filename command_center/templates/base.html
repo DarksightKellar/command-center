@@ -19,5 +19,25 @@
     <main>
         {% block content %}{% endblock %}
     </main>
+    <script>
+        function toggleButtonState(button) {
+            const targetId = button.dataset.toggleTarget;
+            if (!targetId) return;
+
+            const target = document.getElementById(targetId);
+            if (!target) return;
+
+            const isHidden = target.classList.toggle('hidden');
+            const isExpanded = !isHidden;
+
+            button.setAttribute('aria-pressed', isExpanded ? 'true' : 'false');
+            button.classList.toggle('is-active', isExpanded);
+
+            const indicator = button.querySelector('.toggle-indicator');
+            if (indicator) {
+                indicator.textContent = isExpanded ? '▾' : '▸';
+            }
+        }
+    </script>
 </body>
 </html>

@@ -27,8 +27,13 @@
         {% endif %}
     </div>
     <div><strong>Added:</strong> {{ project.created_at }}</div>
-    <button class="btn" style="margin-top: 0.5rem;"
-        onclick="document.getElementById('edit-board-form').classList.toggle('hidden')">✏️ Edit Metadata</button>
+    <button class="btn toggle-btn" style="margin-top: 0.5rem;"
+        type="button"
+        role="button"
+        data-toggle-target="edit-board-form"
+        aria-controls="edit-board-form"
+        aria-pressed="false"
+        onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">▸</span> ✏️ Edit Metadata</button>
 </div>
 
 <div id="edit-board-form" class="card hidden" style="margin-bottom: 1rem;">
@@ -73,7 +78,14 @@
 <!-- Worktrees -->
 <div class="section-header">
     <h3>🌿 Worktrees</h3>
-    <button class="btn btn-primary" onclick="document.getElementById('add-worktree-form').classList.toggle('hidden')">
+    <button class="btn btn-primary toggle-btn"
+        type="button"
+        role="button"
+        data-toggle-target="add-worktree-form"
+        aria-controls="add-worktree-form"
+        aria-pressed="false"
+        onclick="toggleButtonState(this)">
+        <span class="toggle-indicator" aria-hidden="true">▸</span>
         + New Worktree
     </button>
 </div>
@@ -143,7 +155,14 @@
 <!-- Messages -->
 <div class="section-header">
     <h3>💬 Messages</h3>
-    <button class="btn btn-primary" onclick="document.getElementById('new-message-form').classList.toggle('hidden')">
+    <button class="btn btn-primary toggle-btn"
+        type="button"
+        role="button"
+        data-toggle-target="new-message-form"
+        aria-controls="new-message-form"
+        aria-pressed="false"
+        onclick="toggleButtonState(this)">
+        <span class="toggle-indicator" aria-hidden="true">▸</span>
         + New Message
     </button>
 </div>
@@ -210,8 +229,13 @@
                                 <button class="btn"
                                     hx-post="/messages/{{ msg.id }}/read"
                                     hx-swap="outerHTML">Mark Read</button>
-                                <button class="btn btn-primary"
-                                    onclick="document.getElementById('reply-form-{{ msg.id }}').classList.toggle('hidden')">Reply</button>
+                                <button class="btn btn-primary toggle-btn"
+                                    type="button"
+                                    role="button"
+                                    data-toggle-target="reply-form-{{ msg.id }}"
+                                    aria-controls="reply-form-{{ msg.id }}"
+                                    aria-pressed="false"
+                                    onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">▸</span> Reply</button>
                                 <form method="POST" action="/messages/{{ msg.id }}/delete" style="display:inline;"
                                     onsubmit="return confirm('Delete this message?')">
                                     <button class="btn" style="color:var(--danger);">Delete</button>

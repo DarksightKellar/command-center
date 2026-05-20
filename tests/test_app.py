@@ -94,6 +94,47 @@ async def test_dashboard_has_htmx_refresh_button_and_partial_route(client_with_p
     assert "<html" not in partial.text.lower()
 
 
+@pytest.mark.asyncio
+async def test_toggle_button_has_semantic_state_attributes(client_with_project):
+    """Dashboard toggle button exposes semantic toggle state attributes."""
+    resp = await client_with_project.get("/")
+    assert resp.status_code == 200
+
+    assert 'data-toggle-target="add-project-form"' in resp.text
+    assert 'aria-controls="add-project-form"' in resp.text
+    assert 'aria-pressed="false"' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_toggle_buttons_have_semantic_state_attributes(client_with_project):
+    """All audited project-detail toggles expose semantic state attributes."""
+    # Seed an unread agent message so the Reply toggle is present.
+    await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "builder",
+            "content": "Need your reply.",
+        },
+    )
+
+    resp = await client_with_project.get("/projects/1")
+    assert resp.status_code == 200
+
+    expected_targets = [
+        "edit-board-form",
+        "add-worktree-form",
+        "new-message-form",
+        "reply-form-1",
+    ]
+    for target_id in expected_targets:
+        assert f'data-toggle-target="{target_id}"' in resp.text
+        assert f'aria-controls="{target_id}"' in resp.text
+
+    # One default false state per audited project-detail toggle.
+    assert resp.text.count('aria-pressed="false"') >= len(expected_targets)
+
+
 # ── Create Project ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
