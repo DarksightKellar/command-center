@@ -1,10 +1,12 @@
 """FastAPI application factory."""
 
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
@@ -56,6 +58,9 @@ def create_app(db: Database) -> FastAPI:
         yield
 
     app = FastAPI(title="Command Center", lifespan=lifespan)
+    rate_limit_window_seconds = 60.0
+    rate_limit_max_requests = 100
+    request_times_by_ip: dict[str, deque[float]] = defaultdict(deque)
 
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
     pstore = ProjectStore(db)
@@ -64,6 +69,26 @@ def create_app(db: Database) -> FastAPI:
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.middleware("http")
+    async def rate_limit_per_ip(request: Request, call_next):
+        forwarded_for = request.headers.get("x-forwarded-for", "")
+        client_ip = (
+            forwarded_for.split(",", maxsplit=1)[0].strip()
+            if forwarded_for
+            else (request.client.host if request.client else "unknown")
+        )
+
+        now = monotonic()
+        timestamps = request_times_by_ip[client_ip]
+        while timestamps and now - timestamps[0] >= rate_limit_window_seconds:
+            timestamps.popleft()
+
+        if len(timestamps) >= rate_limit_max_requests:
+            return Response(content="Too Many Requests", status_code=429)
+
+        timestamps.append(now)
+        return await call_next(request)
 
     # ── Dashboard ────────────────────────────────────────────────────────
 

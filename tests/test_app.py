@@ -64,6 +64,20 @@ async def test_dashboard_shows_self_registered_project(client):
     assert "project tracking dashboard" in resp.text.lower()
 
 
+@pytest.mark.asyncio
+async def test_rate_limit_returns_429_on_101st_request_same_ip(client):
+    """Per-IP limiter allows 100 req/min, then returns 429."""
+    endpoint = "/api/inbox/count"
+    headers = {"x-forwarded-for": "203.0.113.10"}
+
+    for _ in range(100):
+        resp = await client.get(endpoint, headers=headers)
+        assert resp.status_code == 200
+
+    blocked = await client.get(endpoint, headers=headers)
+    assert blocked.status_code == 429
+
+
 # ── Create Project ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
