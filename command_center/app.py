@@ -215,6 +215,16 @@ def create_app(db: Database) -> FastAPI:
 
     # ── Inbox ────────────────────────────────────────────────────────────
 
+    @app.get("/api/inbox/count")
+    async def api_inbox_count():
+        unread = await mstore.list_unread()
+        count = len(unread)
+        html = (
+            f'📬 Inbox <span class="badge">{count}</span>'
+            if count else '📬 Inbox'
+        )
+        return HTMLResponse(html)
+
     @app.get("/inbox")
     async def inbox(request: Request):
         unread = await mstore.list_unread()

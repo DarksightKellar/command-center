@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Command Center agent CLI — check inbox and reply to messages from any workspace.
+
+Usage:
+    cc inbox                # List unread agent messages
+    cc messages <project>   # List messages for a project
+    cc reply <msg_id> <text> # Reply to a message
+    cc read <msg_id>        # Mark a message as read
+"""
+
+import os
+import sys
+import json
+import urllib.request
+import urllib.parse
+import urllib.error
+
+CC_URL = os.environ.get("COMMAND_CENTER_URL", "http://127.0.0.1:8765")
+
+
+def api(path: str) -> dict:
+    url = f"{CC_URL.rstrip('/')}{path}"
+    with urllib.request.urlopen(url, timeout=10) as resp:
+        return json.loads(resp.read().decode())
+
+
+def post(path: str, data: dict | None = None) -> dict:
+    url = f"{CC_URL.rstrip('/')}{path}"
+    body = urllib.parse.urlencode(data).encode() if data else None
+    req = urllib.request.Request(url, data=body, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return {"status": resp.status}
+    except urllib.error.HTTPError as e:
+        return {"status": e.code, "error": str(e)}
+
+
+def cmd_inbox() -> None:
+    data = api("/api/inbox/unread")
+    msgs = data.get("messages", [])
+    if not msgs:
+        print("No unread messages.")
+        return
+    for msg in msgs:
+        print(f"  [{msg['id']}] {msg.get('agent_name', 'agent')} @ {msg.get('project_name', '?')}")
+        print(f"       {msg['content'][:120]}")
+        print()
+
+
+def cmd_reply(msg_id: str, text: str) -> None:
+    result = post(f"/messages/{msg_id}/reply", {
+        "sender_type": "agent",
+        "content": text,
+    })
+    if result.get("status") in (200, 303):
+        print(f"Replied to message #{msg_id}")
+    else:
+        print(f"Failed: {result}")
+
+
+def cmd_read(msg_id: str) -> None:
+    result = post(f"/messages/{msg_id}/read")
+    if result.get("status") == 200:
+        print(f"Marked #{msg_id} as read")
+
+
+def cmd_post(project_name: str, text: str, agent: str = "") -> None:
+    """Post a new message to a project (by name lookup)."""
+    # Find project ID by name via dashboard
+    try:
+        # HACK: parse HTML dashboard — use a proper endpoint instead
+        html_url = f"{CC_URL.rstrip('/')}/"
+        with urllib.request.urlopen(html_url, timeout=10) as resp:
+            html = resp.read().decode()
+        import re
+        pattern = rf'<a href="/projects/(\d+)">{re.escape(project_name)}</a>'
+        m = re.search(pattern, html, re.IGNORECASE)
+        if not m:
+            print(f"Project '{project_name}' not found on dashboard")
+            return
+        project_id = m.group(1)
+    except Exception as e:
+        print(f"Error finding project: {e}")
+        return
+
+    result = post(f"/projects/{project_id}/messages", {
+        "sender_type": "agent",
+        "agent_name": agent,
+        "content": text,
+    })
+    if result.get("status") in (200, 303):
+        print(f"Posted to {project_name}")
+    else:
+        print(f"Failed: {result}")
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return
+
+    cmd = sys.argv[1]
+
+    if cmd == "inbox":
+        cmd_inbox()
+    elif cmd == "reply" and len(sys.argv) >= 4:
+        cmd_reply(sys.argv[2], " ".join(sys.argv[3:]))
+    elif cmd == "read" and len(sys.argv) >= 3:
+        cmd_read(sys.argv[2])
+    elif cmd == "post" and len(sys.argv) >= 4:
+        agent = ""
+        text_args = sys.argv[3:]
+        if sys.argv[2].startswith("--agent="):
+            agent = sys.argv[2].split("=", 1)[1]
+            text_args = sys.argv[3:]
+        else:
+            project = sys.argv[2]
+            text_args = sys.argv[3:]
+        cmd_post(project, " ".join(text_args), agent)
+    else:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main()
