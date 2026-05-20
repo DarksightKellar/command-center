@@ -80,11 +80,11 @@ async def test_dashboard_has_htmx_refresh_button_and_partial_route(client_with_p
     """Dashboard supports HTMX project-list refresh without full page reload."""
     dashboard = await client_with_project.get("/")
     assert dashboard.status_code == 200
-    assert 'hx-get="/projects/list"' in dashboard.text
+    assert 'hx-get="/projects/partial/list"' in dashboard.text
     assert 'hx-target="#project-list"' in dashboard.text
     assert 'hx-swap="innerHTML"' in dashboard.text
 
-    partial = await client_with_project.get("/projects/list")
+    partial = await client_with_project.get("/projects/partial/list")
     assert partial.status_code == 200
     assert "project-grid" in partial.text
     assert "test-project" in partial.text

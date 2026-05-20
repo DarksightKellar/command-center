@@ -99,7 +99,7 @@ def create_app(db: Database) -> FastAPI:
 
     # ── Projects ─────────────────────────────────────────────────────────
 
-    @app.get("/projects/list")
+    @app.get("/projects/partial/list")
     async def project_list_partial(request: Request):
         projects = await pstore.list_all()
         return _render("partials/project_list.html", env, request, projects=projects)
