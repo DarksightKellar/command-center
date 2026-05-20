@@ -184,7 +184,7 @@
                         {% endfor %}
                         <a href="/projects/{{ project.id }}/messages" 
                            style="font-size:0.7rem;color:var(--danger);text-decoration:none;padding:0.15rem 0.4rem;"
-                           onclick="event.preventDefault(); if(confirm('Delete entire thread?')){this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete><button class=btn style=font-size:0.7rem;padding:0.15rem 0.4rem;color:var(--danger)>confirm</button></form>'}">🗑</a>
+                           onclick="event.preventDefault(); this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete><button class=btn style=font-size:0.7rem;padding:0.15rem 0.4rem;color:var(--danger)>confirm</button></form>'">🗑</a>
                     </div>
                 </div>
                 {% for msg in thread %}
