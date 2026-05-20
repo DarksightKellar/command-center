@@ -226,6 +226,24 @@ async def test_reply_to_message(client_with_project):
 
 
 @pytest.mark.asyncio
+async def test_thread_delete_control_uses_single_confirmation_step(client_with_project):
+    """Thread delete should not use browser confirm() alert before showing confirm button."""
+    await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "builder",
+            "content": "Please delete this thread.",
+        },
+    )
+
+    resp = await client_with_project.get("/projects/1")
+    assert resp.status_code == 200
+    assert "Delete entire thread?" not in resp.text
+    assert "confirm('Delete entire thread?')" not in resp.text
+
+
+@pytest.mark.asyncio
 async def test_mark_message_read(client_with_project):
     """POST /messages/{id}/read marks a message as read."""
     await client_with_project.post(
