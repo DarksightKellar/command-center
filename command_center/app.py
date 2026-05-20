@@ -613,6 +613,37 @@ def create_app(db: Database) -> FastAPI:
             })
         return {"messages": result}
 
+    # ── Messages API ─────────────────────────────────────────────────────
+
+    @app.get("/api/projects/{project_name:path}/messages")
+    async def api_project_messages(request: Request, project_name: str):
+        """List messages for a project (looked up by name)."""
+        project = None
+        for p in await pstore.list_all():
+            if p.name == project_name:
+                project = p
+                break
+        if project is None:
+            return create_json_response({"error": f"project '{project_name}' not found"}, 404)
+
+        if project.id is None:
+            return create_json_response({"error": "project has no id"}, 500)
+
+        messages = await mstore.list_by_project(project.id)
+        result = []
+        for msg in messages:
+            result.append({
+                "id": msg.id,
+                "project_id": msg.project_id,
+                "worktree_id": msg.worktree_id,
+                "agent_name": msg.agent_name,
+                "sender_type": msg.sender_type,
+                "content": msg.content,
+                "is_read": msg.is_read,
+                "created_at": msg.created_at,
+            })
+        return {"messages": result, "project_name": project.name}
+
     # ── Interrupt Worktree API ────────────────────────────────────────────
 
     @app.post("/api/projects/{project_name:path}/interrupt")
@@ -745,7 +776,34 @@ def create_app(db: Database) -> FastAPI:
         branch = wt.branch
         wt_path = wt.path
 
-        # 3. Check if branch has commits on top of master
+        # 3. Check for uncommitted changes in the interrupt worktree
+        uncommitted = False
+        wt_path_obj = Path(wt_path)
+        if wt_path_obj.exists():
+            try:
+                dirty_check = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    capture_output=True, text=True, cwd=str(wt_path_obj), timeout=10,
+                )
+                if dirty_check.stdout.strip():
+                    uncommitted = True
+            except Exception:
+                pass
+
+        if uncommitted:
+            return create_json_response(
+                {
+                    "error": (
+                        f"interrupt worktree has uncommitted changes.\n"
+                        f"Worktree path: {wt_path}\n"
+                        f"Either commit your changes (git add -A && git commit) "
+                        f"or discard them with 'cc worktree abandon {project_name}'."
+                    ),
+                },
+                409,
+            )
+
+        # 4. Check if branch has commits on top of master
         commits = 0
         try:
             log = subprocess.run(
@@ -756,7 +814,7 @@ def create_app(db: Database) -> FastAPI:
         except Exception:
             pass
 
-        # 4. Merge
+        # 5. Merge
         merge_success = False
         try:
             merge = subprocess.run(
@@ -779,7 +837,7 @@ def create_app(db: Database) -> FastAPI:
         except subprocess.TimeoutExpired:
             return create_json_response({"error": "merge timed out"}, 500)
 
-        # 5. Remove worktree from disk
+        # 6. Remove worktree from disk
         wt_removed = False
         try:
             wt_remove = subprocess.run(
@@ -790,7 +848,7 @@ def create_app(db: Database) -> FastAPI:
         except Exception:
             pass
 
-        # 6. Remove branch
+        # 7. Remove branch
         try:
             subprocess.run(
                 ["git", "branch", "-d", branch],
@@ -800,7 +858,7 @@ def create_app(db: Database) -> FastAPI:
         except Exception:
             pass
 
-        # 7. Update DB
+        # 8. Update DB
         await wstore.update_status(wt.id, "merged")
 
         return create_json_response({

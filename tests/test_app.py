@@ -809,3 +809,187 @@ async def test_worktree_status_api_outside_worktree(client_with_git_project):
     data = resp.json()
     assert data["in_worktree"] is False
     assert data["worktree"] is None
+
+
+# ── GET /api/projects/<name>/messages ────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_project_messages_api_returns_messages(client_with_project, tmp_path):
+    """GET /api/projects/<name>/messages returns messages for a project."""
+    # Post a message first via the form endpoint
+    resp = await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "test-agent",
+            "content": "Hello from test",
+        },
+    )
+    assert resp.status_code == 303  # redirect
+
+    # Now fetch via API
+    resp = await client_with_project.get("/api/projects/test-project/messages")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["project_name"] == "test-project"
+    assert len(data["messages"]) >= 1
+    assert data["messages"][0]["content"] == "Hello from test"
+    assert data["messages"][0]["agent_name"] == "test-agent"
+
+
+@pytest.mark.asyncio
+async def test_project_messages_api_project_not_found(client):
+    """GET /api/projects/<name>/messages returns 404 for unknown project."""
+    resp = await client.get("/api/projects/nonexistent/messages")
+    assert resp.status_code == 404
+
+
+# ── POST /api/projects/<name>/resume — uncommitted changes check ──────────────
+
+
+@pytest.mark.asyncio
+async def test_resume_api_rejects_uncommitted_changes(client_with_git_project, tmp_path):
+    """Resume with uncommitted changes in the worktree returns 409."""
+    import subprocess
+    from pathlib import Path
+
+    # 1. Create interrupt
+    interrupt_resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "dirty test"},
+    )
+    assert interrupt_resp.status_code == 200
+    interrupt_data = interrupt_resp.json()
+    wt_path = interrupt_data["path"]
+
+    # 2. Make an uncommitted change (write file but DON'T commit)
+    wt_dir = Path(wt_path)
+    assert wt_dir.exists()
+    (wt_dir / "dirty-file.txt").write_text("uncommitted\n", encoding="utf-8")
+
+    # 3. Resume — should fail with 409 due to uncommitted changes
+    resume_resp = await client_with_git_project.post(
+        "/api/projects/git-project/resume",
+        json={},
+    )
+    assert resume_resp.status_code == 409
+    error_data = resume_resp.json()
+    assert "error" in error_data
+    assert "uncommitted" in error_data["error"].lower()
+
+    # 4. Worktree should still exist (not cleaned up)
+    assert wt_dir.exists()
+
+
+# ── Messages API: delete endpoint ─────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_delete_message_api(client_with_project):
+    """POST /messages/<id>/delete marks a message as deleted."""
+    # Post a message first
+    resp = await client_with_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "test-agent",
+            "content": "To be deleted",
+        },
+    )
+    assert resp.status_code == 303
+
+    # Find the message via the messages API
+    resp = await client_with_project.get("/api/projects/test-project/messages")
+    data = resp.json()
+    assert len(data["messages"]) >= 1
+    msg_id = data["messages"][0]["id"]
+
+    # Delete it
+    resp = await client_with_project.post(
+        f"/messages/{msg_id}/delete",
+        data={},
+        follow_redirects=False,
+    )
+    assert resp.status_code in (200, 303)
+
+    # Verify it's gone
+    resp = await client_with_project.get("/api/projects/test-project/messages")
+    data = resp.json()
+    assert all(m["id"] != msg_id for m in data["messages"])
+
+
+# ── CRUD operations during interrupt/resume cycle ─────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_crud_operations_during_interrupt(client_with_git_project, tmp_path):
+    """CRUD operations (post, read, reply) work during an interrupt cycle."""
+    import subprocess
+    from pathlib import Path
+
+    # 1. Create interrupt
+    interrupt_resp = await client_with_git_project.post(
+        "/api/projects/git-project/interrupt",
+        json={"purpose": "crud test"},
+    )
+    assert interrupt_resp.status_code == 200
+    interrupt_data = interrupt_resp.json()
+    wt_path = interrupt_data["path"]
+
+    # 2. Post a message while in "interrupt mode" (simulated — HTTP works anywhere)
+    post_resp = await client_with_git_project.post(
+        "/projects/1/messages",
+        data={
+            "sender_type": "agent",
+            "agent_name": "hermes",
+            "content": "CRUD operation during interrupt",
+        },
+    )
+    assert post_resp.status_code == 303
+
+    # 3. Verify message is visible via API
+    msgs_resp = await client_with_git_project.get("/api/projects/git-project/messages")
+    assert msgs_resp.status_code == 200
+    msgs = msgs_resp.json()["messages"]
+    assert any("CRUD operation" in m["content"] for m in msgs)
+
+    # 4. Make code changes in the interrupt worktree
+    wt_dir = Path(wt_path)
+    (wt_dir / "crud-feature.txt").write_text("work from interrupt\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=wt_dir, check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=wt_dir, check=True,
+    )
+    subprocess.run(["git", "add", "crud-feature.txt"], cwd=wt_dir, check=True)
+    subprocess.run(
+        ["git", "commit", "-m", "crud feature from interrupt"],
+        cwd=wt_dir, check=True,
+    )
+
+    # 5. Resume
+    resume_resp = await client_with_git_project.post(
+        "/api/projects/git-project/resume",
+        json={},
+    )
+    assert resume_resp.status_code == 200
+    resume_data = resume_resp.json()
+    assert resume_data["merged"] is True
+
+    # 6. Message should still exist after resume
+    msgs_resp2 = await client_with_git_project.get("/api/projects/git-project/messages")
+    assert msgs_resp2.status_code == 200
+    msgs2 = msgs_resp2.json()["messages"]
+    assert any("CRUD operation" in m["content"] for m in msgs2)
+
+    # 7. Code changes should be on master
+    repo_dir = tmp_path / "repo"
+    log = subprocess.run(
+        ["git", "log", "master", "--format=%s"],
+        capture_output=True, text=True, cwd=repo_dir, timeout=5,
+    )
+    assert "crud feature from interrupt" in log.stdout

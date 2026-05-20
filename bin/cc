@@ -6,6 +6,7 @@ Usage:
     cc messages <project>           # List messages for a project
     cc reply <msg_id> <text>        # Reply to a message
     cc read <msg_id>                # Mark a message as read
+    cc delete <msg_id>              # Delete a message (prompts for confirmation)
     cc post <project> <text>        # Post a new message to a project
     cc interrupt <project>          # Create an interrupt worktree
                      [--purpose=<text>] [--agent=<name>]
@@ -124,6 +125,42 @@ def cmd_post(project_name: str, text: str, agent: str = "") -> None:
     })
     if result.get("status") in (200, 303):
         print(f"Posted to {project_name}")
+    else:
+        print(f"Failed: {result}")
+
+
+def cmd_messages(project_name: str) -> None:
+    """List messages for a project."""
+    data = _api_get(f"/api/projects/{urllib.parse.quote(project_name)}/messages")
+    if "error" in data:
+        print(f"Error: {data['error']}", file=sys.stderr)
+        sys.exit(1)
+    msgs = data.get("messages", [])
+    if not msgs:
+        print(f"No messages for '{project_name}'.")
+        return
+    for msg in msgs:
+        read_mark = " " if msg["is_read"] else "✉"
+        agent = msg.get("agent_name", "")
+        prefix = f"[{msg['id']}]" if not msg["is_read"] else f"[{msg['id']}](read)"
+        print(f"  {read_mark} {prefix} {agent} — {msg['content'][:120]}")
+        if msg.get("created_at"):
+            print(f"       {msg['created_at']}")
+        print()
+
+
+def cmd_delete(msg_id: str) -> None:
+    """Delete a message by id (requires confirmation)."""
+    # First fetch the message to show what we're deleting
+    data = _api_get(f"/api/inbox/unread")
+    # Can't easily fetch a single message by id via API — just send delete
+    answer = input(f"Delete message #{msg_id}? [y/N] ")
+    if answer.strip().lower() not in ("y", "yes"):
+        print("Cancelled.")
+        return
+    result = _api_post_form(f"/messages/{msg_id}/delete")
+    if result.get("status") in (200, 303):
+        print(f"Deleted message #{msg_id}")
     else:
         print(f"Failed: {result}")
 
@@ -258,6 +295,12 @@ def main() -> None:
 
     elif cmd == "read" and len(sys.argv) >= 3:
         cmd_read(sys.argv[2])
+
+    elif cmd == "delete" and len(sys.argv) >= 3:
+        cmd_delete(sys.argv[2])
+
+    elif cmd == "messages" and len(sys.argv) >= 3:
+        cmd_messages(sys.argv[2])
 
     elif cmd == "post" and len(sys.argv) >= 4:
         agent = ""

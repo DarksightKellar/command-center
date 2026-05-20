@@ -19,6 +19,21 @@ cc resume command-center
 
 ## Commands
 
+### CRUD commands (work anywhere, including inside interrupt worktrees)
+
+| Command | Description |
+|---|---|
+| `cc inbox` | List unread agent messages across all projects |
+| `cc messages <project>` | List messages for a specific project |
+| `cc reply <msg_id> <text>` | Reply to a message |
+| `cc read <msg_id>` | Mark a message as read |
+| `cc delete <msg_id>` | Delete a message (prompts for confirmation) |
+| `cc post <project> <text>` | Post a new message to a project |
+
+These are HTTP calls to the Command Center server — they work from any directory, including inside an interrupt worktree.
+
+### Interrupt / resume commands
+
 ### `cc interrupt <project> [--purpose=<text>] [--agent=<name>]`
 
 Creates a new git worktree from `master` for isolated work.
@@ -37,6 +52,7 @@ Creates a new git worktree from `master` for isolated work.
 
 Merges the most recent active interrupt worktree into master and cleans up.
 
+- Checks for uncommitted changes in the worktree FIRST — refuses to resume if dirty
 - Merges with `git merge --no-ff`
 - Removes the worktree directory with `git worktree remove --force`
 - Deletes the branch with `git branch -d`
@@ -72,6 +88,8 @@ worktree. Prints the worktree details and a reminder to `cc resume` when done.
 | POST | `/api/worktrees/<id>/abandon` | Discard worktree without merging |
 | GET | `/api/worktrees?status=&project=` | List worktrees with filters |
 | GET | `/api/worktrees/current?path=<cwd>` | Check if path is inside a worktree |
+| GET | `/api/projects/<name>/messages` | List messages for a project (by name) |
+| POST | `/messages/<id>/delete` | Delete a message |
 
 ## Edge Cases
 
@@ -80,6 +98,7 @@ worktree. Prints the worktree details and a reminder to `cc resume` when done.
 | Project not found | Error, exit 1 |
 | Not a git repo | Error, exit 1 |
 | Dirty main branch | Error: commit or stash first |
+| Uncommitted changes in worktree on resume | Error: commit first or abandon |
 | Branch name collision | Retries with incremented suffix |
 | Resume with no active interrupt | Message, exit 0 |
 | Merge conflict on resume | Error, exit 1; worktree preserved |
