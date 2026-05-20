@@ -119,21 +119,25 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
 
 
 def _get_kanban_tasks(board_slug: str) -> list[dict]:
-    """Return active kanban tasks for a board slug."""
-    import subprocess
+    """Return active kanban tasks by reading the kanban SQLite DB directly."""
     import json
+    import pathlib
+    import sqlite3
+
+    db_path = pathlib.Path.home() / ".hermes" / "kanban" / "boards" / board_slug / "kanban.db"
+    if not db_path.exists():
+        return []
 
     try:
-        p = subprocess.run(
-            ["hermes", "kanban", "--board", board_slug, "list", "--json"],
-            capture_output=True, text=True, timeout=10,
-        )
-        if p.returncode != 0:
-            return []
-        tasks = json.loads(p.stdout)
-        # Filter to non-archived, non-done tasks
-        active = [t for t in tasks if t.get("status") not in ("done", "archived")]
-        return active
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT id, title, status, assignee, created_at "
+            "FROM tasks WHERE status NOT IN ('done', 'archived') "
+            "ORDER BY created_at DESC"
+        ).fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
     except Exception:
         return []
 
