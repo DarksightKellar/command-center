@@ -1,0 +1,74 @@
+"""Tests for project CRUD operations."""
+
+import pytest
+import pytest_asyncio
+from command_center.db import Database
+from command_center.projects import ProjectStore
+from command_center.models import Project
+
+
+@pytest_asyncio.fixture
+async def store(tmp_path):
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    return ProjectStore(db)
+
+
+@pytest.mark.asyncio
+async def test_create_project(store):
+    """Creating a project returns it with an id and defaults."""
+    p = await store.create(
+        Project(
+            name="test-repo",
+            repo_url="https://github.com/user/test",
+            local_path="/tmp/test",
+            description="A test project",
+        )
+    )
+    assert p.id is not None
+    assert p.name == "test-repo"
+    assert p.status == "active"
+    assert p.created_at is not None
+
+
+@pytest.mark.asyncio
+async def test_list_all_projects(store):
+    """list_all returns all projects ordered by most recent first."""
+    await store.create(
+        Project(name="first", repo_url="", local_path="/tmp/first")
+    )
+    await store.create(
+        Project(name="second", repo_url="", local_path="/tmp/second")
+    )
+    projects = await store.list_all()
+    assert len(projects) == 2
+    assert projects[0].name == "second"  # most recent first
+
+
+@pytest.mark.asyncio
+async def test_get_project_by_id(store):
+    """get_by_id retrieves the correct project."""
+    created = await store.create(
+        Project(name="find-me", repo_url="", local_path="/tmp/find-me")
+    )
+    found = await store.get_by_id(created.id)
+    assert found is not None
+    assert found.name == "find-me"
+
+
+@pytest.mark.asyncio
+async def test_update_project_status(store):
+    """update_status changes the project status."""
+    created = await store.create(
+        Project(name="status-test", repo_url="", local_path="/tmp/status")
+    )
+    await store.update_status(created.id, "archived")
+    updated = await store.get_by_id(created.id)
+    assert updated.status == "archived"
+
+
+@pytest.mark.asyncio
+async def test_get_by_id_returns_none_for_missing(store):
+    """get_by_id returns None when no project matches."""
+    result = await store.get_by_id(999)
+    assert result is None
