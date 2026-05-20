@@ -1,65 +1,43 @@
-<div class="card" style="margin-bottom: 1.5rem;">
-    <div style="display: flex; justify-content: space-between; align-items: center;">
-        <h3 style="font-size: 1rem;">🌿 Pending Work</h3>
-        <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;"
-            hx-get="/api/projects/{{ project.id }}/branches"
-            hx-target="#branch-status-body"
-            hx-swap="innerHTML">↻ refresh</button>
-    </div>
-    <div id="branch-status-body">
-        <div style="color: var(--text-muted); font-size: 0.85rem; padding: 0.5rem 0;">
-            Loading branch status...
+{% if git_status.worktrees %}
+    {% set active_wts = git_status.worktrees | selectattr('branch', 'ne', 'master') | list %}
+    <div class="card" style="margin-bottom: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+            <h3 style="font-size: 1rem; margin: 0;">🌿 Pending Work</h3>
         </div>
+        
+        <!-- Worktrees -->
+        {% if active_wts %}
+            <div style="margin-bottom: 0.5rem;"><strong style="font-size:0.85rem;">Active worktrees:</strong></div>
+            {% for wt in active_wts %}
+                <div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;">
+                    <span>📁 <code>{{ wt.branch }}</code></span>
+                    <span style="color:var(--text-muted);font-size:0.8rem;">{{ wt.path }}</span>
+                </div>
+            {% endfor %}
+        {% endif %}
+
+        <!-- Unmerged branches -->
+        {% if git_status.branches %}
+            <div style="margin-top: {{ '0.5rem' if active_wts else '0' }}; margin-bottom: 0.25rem;">
+                <strong style="font-size:0.85rem;">Unmerged branches:</strong>
+            </div>
+            {% for b in git_status.branches %}
+                <div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;">
+                    <span>
+                        🔀 <code>{{ b.name }}</code>
+                        {% if b.pushed %}
+                            <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
+                        {% else %}
+                            <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
+                        {% endif %}
+                    </span>
+                    <span style="font-size:0.75rem;color:var(--text-muted);">needs merge</span>
+                </div>
+            {% endfor %}
+        {% endif %}
+
+        {% if not active_wts and not git_status.branches %}
+            <div style="color:var(--text-muted);font-size:0.85rem;padding:0.5rem 0;">Nothing pending</div>
+        {% endif %}
     </div>
-</div>
-
-<!-- Trigger load on page open -->
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    var body = document.getElementById('branch-status-body');
-    if (body && !body.dataset.loaded) {
-        body.dataset.loaded = '1';
-        var xhr = new XMLHttpRequest();
-        xhr.open('GET', '/api/projects/{{ project.id }}/branches');
-        xhr.onload = function() {
-            if (xhr.status === 200) {
-                var data = JSON.parse(xhr.responseText);
-                var html = '';
-
-                // Worktrees
-                if (data.worktrees && data.worktrees.length > 1) {
-                    html += '<div style="margin-bottom: 0.75rem;"><strong>Worktrees:</strong></div>';
-                    for (var i = 0; i < data.worktrees.length; i++) {
-                        var wt = data.worktrees[i];
-                        var isMain = wt.head === 'refs/heads/master' || wt.branch === 'master';
-                        if (isMain) continue;
-                        html += '<div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;">';
-                        html += '<span>📁 <code>' + wt.branch + '</code></span>';
-                        html += '<span style="color:var(--text-muted);">' + wt.path + '</span>';
-                        html += '</div>';
-                    }
-                } else {
-                    html += '<div style="color:var(--text-muted);font-size:0.85rem;">No active worktrees</div>';
-                }
-
-                // Unmerged branches
-                if (data.branches && data.branches.length > 0) {
-                    html += '<div style="margin: 0.75rem 0 0.25rem;"><strong>Unmerged branches:</strong></div>';
-                    for (var i = 0; i < data.branches.length; i++) {
-                        var b = data.branches[i];
-                        var badge = b.pushed ? '<span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>'
-                                             : '<span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>';
-                        html += '<div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;">';
-                        html += '<span>🔀 <code>' + b.name + '</code> ' + badge + '</span>';
-                        html += '<span style="font-size:0.75rem;color:var(--text-muted);">needs merge</span>';
-                        html += '</div>';
-                    }
-                }
-
-                body.innerHTML = html || '<div style="color:var(--text-muted);font-size:0.85rem;">Nothing pending</div>';
-            }
-        };
-        xhr.send();
-    }
-});
-</script>
+{% endif %}

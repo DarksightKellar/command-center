@@ -34,6 +34,63 @@ def _redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url=url, status_code=303)
 
 
+def _get_git_status(local_path: str) -> dict:
+    """Return git worktrees and unmerged branches for a project path."""
+    import subprocess
+    from pathlib import Path
+
+    repo_path = Path(local_path)
+    result: dict = {"worktrees": [], "branches": []}
+
+    if not (repo_path / ".git").exists():
+        return result
+
+    # List git worktrees
+    try:
+        p = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, cwd=str(repo_path), timeout=5,
+        )
+        current_wt: dict = {}
+        for line in p.stdout.splitlines():
+            if line.startswith("worktree "):
+                if current_wt:
+                    result["worktrees"].append(current_wt)
+                current_wt = {"path": line.split(" ", 1)[1]}
+            elif line.startswith("branch "):
+                current_wt["branch"] = line.split("refs/heads/", 1)[-1]
+            elif line.startswith("HEAD "):
+                current_wt["head"] = line.split(" ", 1)[1]
+        if current_wt:
+            result["worktrees"].append(current_wt)
+    except Exception:
+        pass
+
+    # List unmerged branches
+    try:
+        p = subprocess.run(
+            ["git", "branch", "--no-merged", "master",
+             "--format=%(refname:short)|%(upstream:short)"],
+            capture_output=True, text=True, cwd=str(repo_path), timeout=5,
+        )
+        for line in p.stdout.splitlines():
+            line = line.strip()
+            if not line or line.startswith("*"):
+                continue
+            parts = line.split("|")
+            branch_name = parts[0].lstrip("*").strip()
+            remote = parts[1].strip() if len(parts) > 1 and parts[1] else None
+            result["branches"].append({
+                "name": branch_name,
+                "pushed": remote is not None,
+                "remote": remote,
+            })
+    except Exception:
+        pass
+
+    return result
+
+
 def create_app(db: Database) -> FastAPI:
     """Build and return the FastAPI application."""
 
@@ -130,7 +187,7 @@ def create_app(db: Database) -> FastAPI:
         if project is None:
             return HTMLResponse("Not found", status_code=404)
 
-        worktrees = await wstore.list_by_project(project_id)
+        db_worktrees = await wstore.list_by_project(project_id)
         messages = await mstore.list_by_project(project_id)
 
         # Expand threads for each message
@@ -140,10 +197,14 @@ def create_app(db: Database) -> FastAPI:
                 thread = await mstore.get_thread(msg.id)
                 threaded.append(thread)
 
+        # Git status — worktrees and unmerged branches
+        git_status = _get_git_status(project.local_path)
+
         return _render(
             "project_detail.html", env, request,
             project=project,
-            worktrees=worktrees,
+            worktrees=db_worktrees,
+            git_status=git_status,
             messages=threaded,
         )
 
