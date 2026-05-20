@@ -81,14 +81,15 @@ hermes cron run e317a02aeb9f                  # Trigger sync manually
 ### 1. Setup a project for kanban sync
 
 ```bash
-# Create a kanban board for the project
-hermes kanban boards create furoo
-
-# In the dashboard → project detail → set Kanban Board Slug to "furoo"
+# In the dashboard → project detail → set Kanban Board Slug to the project name
+# (e.g., "furoo", "postmortem"). The sync cron auto-creates the board.
 # Or via DB:
 sqlite3 data/command_center.db \
   "UPDATE projects SET kanban_board_slug = 'furoo' WHERE name = 'Furoo';"
 ```
+
+That's it — no manual board creation needed. The sync cron calls
+`hermes kanban boards create <slug>` automatically if the board doesn't exist.
 
 ### 2. Post a message from the dashboard
 
