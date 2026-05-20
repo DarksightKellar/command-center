@@ -64,6 +64,22 @@ async def test_dashboard_shows_self_registered_project(client):
     assert "project tracking dashboard" in resp.text.lower()
 
 
+@pytest.mark.asyncio
+async def test_dashboard_has_htmx_refresh_button_and_partial_route(client_with_project):
+    """Dashboard supports HTMX project-list refresh without full page reload."""
+    dashboard = await client_with_project.get("/")
+    assert dashboard.status_code == 200
+    assert 'hx-get="/projects/list"' in dashboard.text
+    assert 'hx-target="#project-list"' in dashboard.text
+    assert 'hx-swap="innerHTML"' in dashboard.text
+
+    partial = await client_with_project.get("/projects/list")
+    assert partial.status_code == 200
+    assert "project-grid" in partial.text
+    assert "test-project" in partial.text
+    assert "<html" not in partial.text.lower()
+
+
 # ── Create Project ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio

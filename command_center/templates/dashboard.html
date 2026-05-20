@@ -3,9 +3,19 @@
 <div class="dashboard">
     <div class="page-header">
         <h2>Projects</h2>
-        <button class="btn btn-primary" onclick="document.getElementById('add-project-form').classList.toggle('hidden')">
-            + New Project
-        </button>
+        <div style="display: flex; gap: 0.5rem;">
+            <button
+                class="btn"
+                hx-get="/projects/list"
+                hx-target="#project-list"
+                hx-swap="innerHTML"
+            >
+                ↻ Refresh
+            </button>
+            <button class="btn btn-primary" onclick="document.getElementById('add-project-form').classList.toggle('hidden')">
+                + New Project
+            </button>
+        </div>
     </div>
 
     <div id="add-project-form" class="card hidden" style="margin-bottom: 1.5rem;">
