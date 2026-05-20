@@ -99,3 +99,31 @@ async def test_kanban_board_slug_defaults_to_none(store):
         Project(name="no-board", repo_url="", local_path="/tmp/no-board")
     )
     assert p.kanban_board_slug is None
+
+
+@pytest.mark.asyncio
+async def test_update_project_fields(store):
+    """update() changes all editable fields on a project."""
+    p = await store.create(
+        Project(name="original", repo_url="old", local_path="/tmp/old", description="old desc")
+    )
+
+    updated = await store.update(p.id, Project(
+        name="renamed",
+        repo_url="https://new.url",
+        local_path="/tmp/new-path",
+        description="new desc",
+        status="archived",
+        kanban_board_slug="new-board",
+    ))
+
+    assert updated.name == "renamed"
+    assert updated.repo_url == "https://new.url"
+    assert updated.local_path == "/tmp/new-path"
+    assert updated.description == "new desc"
+    assert updated.status == "archived"
+    assert updated.kanban_board_slug == "new-board"
+
+    # Verify persistence
+    refetched = await store.get_by_id(p.id)
+    assert refetched.name == "renamed"

@@ -75,6 +75,27 @@ class ProjectStore:
             )
             await conn.commit()
 
+    async def update(self, project_id: int, project: Project) -> Project:
+        """Update all editable fields on a project and return it."""
+        async with self._db.connection() as conn:
+            await conn.execute(
+                """UPDATE projects SET name = ?, repo_url = ?, local_path = ?,
+                   description = ?, status = ?, kanban_board_slug = ?,
+                   updated_at = datetime('now')
+                   WHERE id = ?""",
+                (
+                    project.name,
+                    project.repo_url,
+                    project.local_path,
+                    project.description,
+                    project.status,
+                    project.kanban_board_slug,
+                    project_id,
+                ),
+            )
+            await conn.commit()
+        return await self.get_by_id(project_id)  # type: ignore[return-value]
+
 
 def _row_to_project(row: tuple) -> Project:
     return Project(

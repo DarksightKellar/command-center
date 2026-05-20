@@ -22,25 +22,49 @@
         <strong>Kanban Board:</strong>
         {% if project.kanban_board_slug %}
             <span class="status-badge status-active">{{ project.kanban_board_slug }}</span>
-            <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;margin-left:0.25rem;"
-                onclick="document.getElementById('edit-board-form').classList.toggle('hidden')">edit</button>
         {% else %}
             <span style="color:var(--text-muted);">none set</span>
-            <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;margin-left:0.25rem;"
-                onclick="document.getElementById('edit-board-form').classList.toggle('hidden')">set</button>
         {% endif %}
     </div>
     <div><strong>Added:</strong> {{ project.created_at }}</div>
+    <button class="btn" style="margin-top: 0.5rem;"
+        onclick="document.getElementById('edit-board-form').classList.toggle('hidden')">✏️ Edit Metadata</button>
 </div>
 
 <div id="edit-board-form" class="card hidden" style="margin-bottom: 1rem;">
-    <form method="POST" action="/projects/{{ project.id }}/board">
-        <div class="form-group">
-            <label>Kanban Board Slug</label>
-            <input type="text" name="kanban_board_slug" value="{{ project.kanban_board_slug or '' }}"
-                placeholder="e.g. command-center">
+    <form method="POST" action="/projects/{{ project.id }}/edit">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div class="form-group">
+                <label>Name</label>
+                <input type="text" name="name" required value="{{ project.name }}">
+            </div>
+            <div class="form-group">
+                <label>Status</label>
+                <select name="status" style="width:100%;padding:0.5rem;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+                    <option value="active" {% if project.status == 'active' %}selected{% endif %}>active</option>
+                    <option value="archived" {% if project.status == 'archived' %}selected{% endif %}>archived</option>
+                    <option value="blocked" {% if project.status == 'blocked' %}selected{% endif %}>blocked</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Repository URL</label>
+                <input type="text" name="repo_url" value="{{ project.repo_url or '' }}">
+            </div>
+            <div class="form-group">
+                <label>Local Path</label>
+                <input type="text" name="local_path" required value="{{ project.local_path }}">
+            </div>
+            <div class="form-group" style="grid-column: 1/-1;">
+                <label>Description</label>
+                <input type="text" name="description" value="{{ project.description or '' }}">
+            </div>
+            <div class="form-group">
+                <label>Kanban Board Slug</label>
+                <input type="text" name="kanban_board_slug" value="{{ project.kanban_board_slug or '' }}"
+                    placeholder="e.g. command-center">
+            </div>
         </div>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <button type="submit" class="btn btn-primary" style="margin-top:0.5rem;">Save Changes</button>
     </form>
 </div>
 

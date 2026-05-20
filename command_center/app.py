@@ -208,6 +208,27 @@ def create_app(db: Database) -> FastAPI:
             messages=threaded,
         )
 
+    @app.post("/projects/{project_id}/edit")
+    async def edit_project(
+        request: Request,
+        project_id: int,
+        name: str = Form(...),
+        repo_url: str = Form(""),
+        local_path: str = Form(...),
+        description: str = Form(""),
+        status: str = Form("active"),
+        kanban_board_slug: str = Form(""),
+    ):
+        await pstore.update(project_id, Project(
+            name=name,
+            repo_url=repo_url,
+            local_path=local_path,
+            description=description,
+            status=status,
+            kanban_board_slug=kanban_board_slug if kanban_board_slug else None,
+        ))
+        return _redirect(f"/projects/{project_id}")
+
     @app.post("/projects/{project_id}/board")
     async def update_board(
         request: Request,
