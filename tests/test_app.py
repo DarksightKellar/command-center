@@ -135,6 +135,174 @@ async def test_toggle_buttons_have_semantic_state_attributes(client_with_project
     assert resp.text.count('aria-pressed="false"') >= len(expected_targets)
 
 
+# ── Running Task Indicator ─────────────────────────────────────────────────
+
+import sqlite3 as _sqlite3
+
+
+def _create_kanban_db(db_path, tasks):
+    """Helper: create a kanban SQLite DB with the given task rows."""
+    conn = _sqlite3.connect(str(db_path))
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS tasks ("
+        "id TEXT PRIMARY KEY, title TEXT, status TEXT, assignee TEXT, "
+        "workspace_kind TEXT, workspace_path TEXT, body TEXT, "
+        "created_at INTEGER"
+        ")"
+    )
+    for t in tasks:
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, assignee) VALUES (?, ?, ?, ?)",
+            (t["id"], t.get("title", ""), t["status"], t.get("assignee", "")),
+        )
+    conn.commit()
+    conn.close()
+
+
+@pytest_asyncio.fixture
+async def client_with_running_project(tmp_path: Path):
+    """Client with a project that has a kanban board containing running tasks."""
+    import command_center.projects as _mod
+
+    board_dir = tmp_path / "boards" / "my-board"
+    board_dir.mkdir(parents=True)
+    db_path = board_dir / "kanban.db"
+    _create_kanban_db(db_path, [
+        {"id": "t_1", "title": "running task", "status": "running", "assignee": "builder"},
+        {"id": "t_2", "title": "todo task", "status": "todo", "assignee": "builder"},
+    ])
+
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="active-project",
+            repo_url="https://github.com/user/active",
+            local_path="/tmp/active",
+            description="A project with running tasks",
+            kanban_board_slug="my-board",
+        )
+    )
+
+    orig = _mod._KANBAN_HOME
+    _mod._KANBAN_HOME = tmp_path
+    try:
+        app = create_app(db)
+        async with app.router.lifespan_context(app):
+            pass
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+    finally:
+        _mod._KANBAN_HOME = orig
+
+
+@pytest_asyncio.fixture
+async def client_with_idle_project(tmp_path: Path):
+    """Client with a project whose kanban board has no running tasks."""
+    import command_center.projects as _mod
+
+    board_dir = tmp_path / "boards" / "idle-board"
+    board_dir.mkdir(parents=True)
+    db_path = board_dir / "kanban.db"
+    _create_kanban_db(db_path, [
+        {"id": "t_1", "title": "done task", "status": "done", "assignee": "builder"},
+        {"id": "t_2", "title": "todo task", "status": "todo", "assignee": "builder"},
+    ])
+
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="idle-project",
+            repo_url="https://github.com/user/idle",
+            local_path="/tmp/idle",
+            description="A project without running tasks",
+            kanban_board_slug="idle-board",
+        )
+    )
+
+    orig = _mod._KANBAN_HOME
+    _mod._KANBAN_HOME = tmp_path
+    try:
+        app = create_app(db)
+        async with app.router.lifespan_context(app):
+            pass
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+    finally:
+        _mod._KANBAN_HOME = orig
+
+
+@pytest.mark.asyncio
+async def test_dashboard_shows_running_indicator_when_tasks_running(
+    client_with_running_project,
+):
+    """Dashboard shows the running indicator dot on a project with running tasks."""
+    resp = await client_with_running_project.get("/")
+    assert resp.status_code == 200
+    # The indicator element should be present
+    assert 'class="running-indicator"' in resp.text
+    assert 'title="Running tasks active"' in resp.text
+    assert 'role="status"' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_dashboard_hides_running_indicator_when_no_running_tasks(
+    client_with_idle_project,
+):
+    """Dashboard does NOT show the running indicator for projects without running tasks."""
+    resp = await client_with_idle_project.get("/")
+    assert resp.status_code == 200
+    assert "idle-project" in resp.text
+    assert 'class="running-indicator"' not in resp.text
+
+
+@pytest.mark.asyncio
+async def test_partial_list_includes_running_indicator(
+    client_with_running_project,
+):
+    """The HTMX partial project list includes the running indicator."""
+    resp = await client_with_running_project.get("/projects/partial/list")
+    assert resp.status_code == 200
+    assert "project-grid" in resp.text
+    assert "active-project" in resp.text
+    assert 'class="running-indicator"' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_partial_list_excludes_indicator_without_running_tasks(
+    client_with_idle_project,
+):
+    """The HTMX partial project list does not include the indicator when idle."""
+    resp = await client_with_idle_project.get("/projects/partial/list")
+    assert resp.status_code == 200
+    assert "idle-project" in resp.text
+    assert 'class="running-indicator"' not in resp.text
+
+
+@pytest.mark.asyncio
+async def test_running_indicator_accessible_label(
+    client_with_running_project,
+):
+    """The running indicator includes an accessible aria-label with the project name."""
+    resp = await client_with_running_project.get("/")
+    assert resp.status_code == 200
+    assert 'aria-label="Running tasks active for active-project"' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_project_without_board_slug_no_indicator(client_with_project):
+    """Projects without a kanban_board_slug show no running indicator."""
+    resp = await client_with_project.get("/")
+    assert resp.status_code == 200
+    assert "test-project" in resp.text
+    assert 'class="running-indicator"' not in resp.text
+
+
 # ── Create Project ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
