@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="dashboard">
+    <div class="page-header">
+        <h2>Projects</h2>
+        <button class="btn btn-primary" onclick="document.getElementById('add-project-form').classList.toggle('hidden')">
+            + New Project
+        </button>
+    </div>
+
+    <div id="add-project-form" class="card hidden" style="margin-bottom: 1.5rem;">
+        <h3>Add Project</h3>
+        <form hx-post="/projects" hx-target="#project-list" hx-swap="innerHTML" hx-on::after-request="this.reset()">
+            <div class="form-group">
+                <label>Name</label>
+                <input type="text" name="name" required placeholder="my-project">
+            </div>
+            <div class="form-group">
+                <label>Repository URL</label>
+                <input type="text" name="repo_url" placeholder="https://github.com/user/repo">
+            </div>
+            <div class="form-group">
+                <label>Local Path</label>
+                <input type="text" name="local_path" required placeholder="/home/kel/projects/my-project">
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <input type="text" name="description" placeholder="What is this project?">
+            </div>
+            <button type="submit" class="btn btn-primary">Add Project</button>
+        </form>
+    </div>
+
+    <div id="project-list">
+        {% include "partials/project_list.html" %}
+    </div>
+</div>
+{% endblock %}
