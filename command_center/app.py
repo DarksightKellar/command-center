@@ -234,4 +234,35 @@ def create_app(db: Database) -> FastAPI:
             unread_count=len(unread),
         )
 
+    # ── API ──────────────────────────────────────────────────────────────
+
+    @app.get("/api/inbox/unread")
+    async def api_inbox_unread():
+        unread = await mstore.list_unread()
+        result = []
+        for msg in unread:
+            project_name = "Unknown"
+            board_slug = None
+            local_path = None
+            if msg.project_id:
+                p = await pstore.get_by_id(msg.project_id)
+                if p:
+                    project_name = p.name
+                    board_slug = p.kanban_board_slug
+                    local_path = p.local_path
+            result.append({
+                "id": msg.id,
+                "project_id": msg.project_id,
+                "project_name": project_name,
+                "kanban_board_slug": board_slug,
+                "local_path": local_path,
+                "agent_name": msg.agent_name,
+                "sender_type": msg.sender_type,
+                "content": msg.content,
+                "parent_id": msg.parent_id,
+                "is_read": msg.is_read,
+                "created_at": msg.created_at,
+            })
+        return {"messages": result}
+
     return app
