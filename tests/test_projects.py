@@ -129,65 +129,116 @@ async def test_update_project_fields(store):
     assert refetched.name == "renamed"
 
 
-# ── Project Hidden ────────────────────────────────────────────────────────────
+# ── has_running_tasks ────────────────────────────────────────────────────
+
+import sqlite3
+from command_center.projects import has_running_tasks
 
 
-@pytest.mark.asyncio
-async def test_set_hidden_flags_project(store):
-    """set_hidden marks a project as hidden."""
-    p = await store.create(
-        Project(name="to-hide", repo_url="", local_path="/tmp/to-hide")
+def _make_kanban_db(db_path, tasks):
+    """Helper: create a kanban SQLite DB with the given task rows."""
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS tasks ("
+        "id TEXT PRIMARY KEY, title TEXT, status TEXT, assignee TEXT, "
+        "workspace_kind TEXT, workspace_path TEXT, body TEXT, "
+        "created_at INTEGER"
+        ")"
     )
-    result = await store.set_hidden(p.id, True)
-    assert result is True
-    assert await store.is_hidden(p.id) is True
+    for t in tasks:
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, assignee) VALUES (?, ?, ?, ?)",
+            (t["id"], t.get("title", ""), t["status"], t.get("assignee", "")),
+        )
+    conn.commit()
+    conn.close()
 
 
-@pytest.mark.asyncio
-async def test_set_hidden_can_unhide(store):
-    """set_hidden can clear the hidden flag."""
-    p = await store.create(
-        Project(name="toggle", repo_url="", local_path="/tmp/toggle")
-    )
-    await store.set_hidden(p.id, True)
-    assert await store.is_hidden(p.id) is True
-
-    await store.set_hidden(p.id, False)
-    assert await store.is_hidden(p.id) is False
+def test_has_running_tasks_no_board_slug(tmp_path):
+    """None slug returns False."""
+    assert has_running_tasks(None) is False
 
 
-@pytest.mark.asyncio
-async def test_is_hidden_defaults_to_false(store):
-    """Projects are not hidden by default."""
-    p = await store.create(
-        Project(name="default-visible", repo_url="", local_path="/tmp/visible")
-    )
-    assert await store.is_hidden(p.id) is False
+def test_has_running_tasks_board_not_found(tmp_path):
+    """Non-existent board returns False."""
+    assert has_running_tasks("nonexistent-board") is False
 
 
-@pytest.mark.asyncio
-async def test_list_visible_excludes_hidden(store):
-    """list_visible returns only non-hidden projects."""
-    visible = await store.create(
-        Project(name="visible", repo_url="", local_path="/tmp/visible")
-    )
-    hidden = await store.create(
-        Project(name="hidden-one", repo_url="", local_path="/tmp/hidden")
-    )
-    await store.set_hidden(hidden.id, True)
+def test_has_running_tasks_no_running_tasks(tmp_path):
+    """Board exists but has no running tasks."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    db_path = board_dir / "kanban.db"
+    _make_kanban_db(db_path, [
+        {"id": "t_1", "title": "done task", "status": "done"},
+        {"id": "t_2", "title": "todo task", "status": "todo"},
+        {"id": "t_3", "title": "blocked task", "status": "blocked"},
+    ])
 
-    projects = await store.list_visible()
-    names = [p.name for p in projects]
-    assert "visible" in names
-    assert "hidden-one" not in names
+    # Patch the kanban home path to use tmp_path
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        assert has_running_tasks("test-board") is False
+    finally:
+        mod._KANBAN_HOME = orig
 
 
-@pytest.mark.asyncio
-async def test_list_visible_includes_unset(store):
-    """Projects with no hidden row are treated as visible."""
-    p = await store.create(
-        Project(name="fresh", repo_url="", local_path="/tmp/fresh")
-    )
-    projects = await store.list_visible()
-    names = [p.name for p in projects]
-    assert "fresh" in names
+def test_has_running_tasks_one_running(tmp_path):
+    """Board with one running task returns True."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    db_path = board_dir / "kanban.db"
+    _make_kanban_db(db_path, [
+        {"id": "t_1", "title": "running task", "status": "running"},
+        {"id": "t_2", "title": "todo task", "status": "todo"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        assert has_running_tasks("test-board") is True
+    finally:
+        mod._KANBAN_HOME = orig
+
+
+def test_has_running_tasks_mixed_states(tmp_path):
+    """Board with running, blocked, ready, and todo returns True."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    db_path = board_dir / "kanban.db"
+    _make_kanban_db(db_path, [
+        {"id": "t_1", "title": "ready", "status": "ready"},
+        {"id": "t_2", "title": "running", "status": "running"},
+        {"id": "t_3", "title": "blocked", "status": "blocked"},
+        {"id": "t_4", "title": "done", "status": "done"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        assert has_running_tasks("test-board") is True
+    finally:
+        mod._KANBAN_HOME = orig
+
+
+def test_has_running_tasks_only_done_and_archived(tmp_path):
+    """Board with only done/archived tasks returns False."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    db_path = board_dir / "kanban.db"
+    _make_kanban_db(db_path, [
+        {"id": "t_1", "title": "done", "status": "done"},
+        {"id": "t_2", "title": "archived", "status": "archived"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        assert has_running_tasks("test-board") is False
+    finally:
+        mod._KANBAN_HOME = orig

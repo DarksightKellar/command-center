@@ -1,9 +1,37 @@
 """Project CRUD operations."""
 
+import sqlite3
+from pathlib import Path
 from typing import Optional, Sequence
 
 from command_center.db import Database
 from command_center.models import Project
+
+# Overridable for tests
+_KANBAN_HOME: Path = Path.home() / ".hermes" / "kanban"
+
+
+def has_running_tasks(kanban_board_slug: str | None) -> bool:
+    """Return True if the kanban board has at least one task in 'running' status.
+
+    Returns False when slug is None, board doesn't exist, or no running tasks.
+    """
+    if not kanban_board_slug:
+        return False
+
+    db_path = _KANBAN_HOME / "boards" / kanban_board_slug / "kanban.db"
+    if not db_path.exists():
+        return False
+
+    try:
+        conn = sqlite3.connect(str(db_path))
+        row = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE status = 'running'"
+        ).fetchone()
+        conn.close()
+        return row is not None and row[0] > 0
+    except Exception:
+        return False
 
 
 class ProjectStore:

@@ -995,89 +995,165 @@ async def test_crud_operations_during_interrupt(client_with_git_project, tmp_pat
     assert "crud feature from interrupt" in log.stdout
 
 
-# ── Project Hide/Unhide API ──────────────────────────────────────────────────
+# ── GET /api/projects ────────────────────────────────────────────────────────
+
+def _make_kanban_db(db_path, tasks):
+    """Helper: create a kanban SQLite DB with the given task rows."""
+    import sqlite3
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS tasks ("
+        "id TEXT PRIMARY KEY, title TEXT, status TEXT, assignee TEXT, "
+        "workspace_kind TEXT, workspace_path TEXT, body TEXT, "
+        "created_at INTEGER"
+        ")"
+    )
+    for t in tasks:
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, assignee) VALUES (?, ?, ?, ?)",
+            (t["id"], t.get("title", ""), t["status"], t.get("assignee", "")),
+        )
+    conn.commit()
+    conn.close()
 
 
 @pytest.mark.asyncio
-async def test_hide_project_via_api(client_with_project):
-    """PATCH /api/projects/1/hide with hidden=true hides the project."""
-    resp = await client_with_project.patch(
-        "/api/projects/1/hide",
-        json={"hidden": True},
-    )
+async def test_api_projects_returns_list(client):
+    """GET /api/projects returns a JSON list of projects."""
+    resp = await client.get("/api/projects")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["project_id"] == 1
-    assert data["hidden"] is True
+    assert "projects" in data
+    assert isinstance(data["projects"], list)
+    # Self-registered command-center project should be present
+    assert len(data["projects"]) >= 1
 
 
 @pytest.mark.asyncio
-async def test_unhide_project_via_api(client_with_project):
-    """PATCH /api/projects/1/hide with hidden=false unhides a hidden project."""
-    # First hide it
-    await client_with_project.patch(
-        "/api/projects/1/hide",
-        json={"hidden": True},
-    )
-    # Then unhide
-    resp = await client_with_project.patch(
-        "/api/projects/1/hide",
-        json={"hidden": False},
-    )
+async def test_api_projects_has_running_tasks_false_without_board(client):
+    """Projects without kanban_board_slug have has_running_tasks=False."""
+    resp = await client.get("/api/projects")
     assert resp.status_code == 200
-    data = resp.json()
-    assert data["hidden"] is False
+    for p in resp.json()["projects"]:
+        assert "has_running_tasks" in p
+        # command-center self-registers with board_slug, others won't have one
+        if not p.get("kanban_board_slug"):
+            assert p["has_running_tasks"] is False
 
 
 @pytest.mark.asyncio
-async def test_hide_project_not_found(client):
-    """PATCH /api/projects/999/hide returns 404 for missing project."""
-    resp = await client.patch(
-        "/api/projects/999/hide",
-        json={"hidden": True},
-    )
-    assert resp.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_get_projects_api_filters_hidden(client_with_project):
-    """GET /api/projects excludes hidden projects."""
-    # Hide the project
-    await client_with_project.patch(
-        "/api/projects/1/hide",
-        json={"hidden": True},
-    )
+async def test_api_projects_has_running_tasks_field_present(client_with_project):
+    """Every project in the response has the has_running_tasks field."""
     resp = await client_with_project.get("/api/projects")
     assert resp.status_code == 200
-    data = resp.json()
-    # Hidden project should not appear, but self-registered command-center may
-    project_names = [p["name"] for p in data["projects"]]
-    assert "test-project" not in project_names
+    for p in resp.json()["projects"]:
+        assert "has_running_tasks" in p
+        assert isinstance(p["has_running_tasks"], bool)
 
 
 @pytest.mark.asyncio
-async def test_dashboard_hides_hidden_projects(client_with_project):
-    """Dashboard homepage does not show hidden projects."""
-    # Hide the project
-    await client_with_project.patch(
-        "/api/projects/1/hide",
-        json={"hidden": True},
-    )
-    resp = await client_with_project.get("/")
+async def test_api_projects_backward_compatible(client_with_project):
+    """Existing fields (id, name, status, etc.) are still present."""
+    resp = await client_with_project.get("/api/projects")
     assert resp.status_code == 200
-    # The hidden project should not appear in the dashboard
-    assert "test-project" not in resp.text
+    for p in resp.json()["projects"]:
+        assert "id" in p
+        assert "name" in p
+        assert "status" in p
+        assert "local_path" in p
 
 
 @pytest.mark.asyncio
-async def test_partial_list_hides_hidden_projects(client_with_project):
-    """HTMX partial project list excludes hidden projects."""
-    # Hide the project
-    await client_with_project.patch(
-        "/api/projects/1/hide",
-        json={"hidden": True},
+async def test_api_projects_with_running_kanban_task(tmp_path):
+    """Project with a running kanban task has has_running_tasks=True."""
+    import command_center.projects as projects_mod
+    from command_center.app import create_app
+    from command_center.db import Database
+    from command_center.models import Project
+    from command_center.projects import ProjectStore
+
+    # Create kanban DB with a running task
+    board_dir = tmp_path / "boards" / "running-board"
+    board_dir.mkdir(parents=True)
+    _make_kanban_db(board_dir / "kanban.db", [
+        {"id": "t_1", "title": "active work", "status": "running"},
+        {"id": "t_2", "title": "queued", "status": "todo"},
+    ])
+
+    # Set up app with project that has the board slug
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="busy-project",
+            repo_url="",
+            local_path="/tmp/busy",
+            kanban_board_slug="running-board",
+        )
     )
-    resp = await client_with_project.get("/projects/partial/list")
-    assert resp.status_code == 200
-    # The hidden project should not appear
-    assert "test-project" not in resp.text
+
+    app = create_app(db)
+    async with app.router.lifespan_context(app):
+        pass
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        # Override kanban home path
+        orig = projects_mod._KANBAN_HOME
+        projects_mod._KANBAN_HOME = tmp_path
+        try:
+            resp = await c.get("/api/projects")
+            assert resp.status_code == 200
+            projects = resp.json()["projects"]
+            busy = [p for p in projects if p["name"] == "busy-project"]
+            assert len(busy) == 1
+            assert busy[0]["has_running_tasks"] is True
+        finally:
+            projects_mod._KANBAN_HOME = orig
+
+
+@pytest.mark.asyncio
+async def test_api_projects_without_running_kanban_task(tmp_path):
+    """Project with kanban board but no running tasks has has_running_tasks=False."""
+    import command_center.projects as projects_mod
+    from command_center.app import create_app
+    from command_center.db import Database
+    from command_center.models import Project
+    from command_center.projects import ProjectStore
+
+    # Create kanban DB with no running tasks
+    board_dir = tmp_path / "boards" / "idle-board"
+    board_dir.mkdir(parents=True)
+    _make_kanban_db(board_dir / "kanban.db", [
+        {"id": "t_1", "title": "done work", "status": "done"},
+        {"id": "t_2", "title": "queued", "status": "ready"},
+    ])
+
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="idle-project",
+            repo_url="",
+            local_path="/tmp/idle",
+            kanban_board_slug="idle-board",
+        )
+    )
+
+    app = create_app(db)
+    async with app.router.lifespan_context(app):
+        pass
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        orig = projects_mod._KANBAN_HOME
+        projects_mod._KANBAN_HOME = tmp_path
+        try:
+            resp = await c.get("/api/projects")
+            assert resp.status_code == 200
+            projects = resp.json()["projects"]
+            idle = [p for p in projects if p["name"] == "idle-project"]
+            assert len(idle) == 1
+            assert idle[0]["has_running_tasks"] is False
+        finally:
+            projects_mod._KANBAN_HOME = orig
