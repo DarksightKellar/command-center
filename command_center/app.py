@@ -118,6 +118,26 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
     return result
 
 
+def _get_kanban_tasks(board_slug: str) -> list[dict]:
+    """Return active kanban tasks for a board slug."""
+    import subprocess
+    import json
+
+    try:
+        p = subprocess.run(
+            ["hermes", "kanban", "--board", board_slug, "list", "--json"],
+            capture_output=True, text=True, timeout=10,
+        )
+        if p.returncode != 0:
+            return []
+        tasks = json.loads(p.stdout)
+        # Filter to non-archived, non-done tasks
+        active = [t for t in tasks if t.get("status") not in ("done", "archived")]
+        return active
+    except Exception:
+        return []
+
+
 def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
     """Merge a branch into master and remove its linked worktree/branch."""
     import subprocess
@@ -291,11 +311,17 @@ def create_app(db: Database) -> FastAPI:
 
         git_status = _get_git_status(project.local_path, branch_msgs)
 
+        # Kanban tasks for this project
+        kanban_tasks: list[dict] = []
+        if project.kanban_board_slug:
+            kanban_tasks = _get_kanban_tasks(project.kanban_board_slug)
+
         return _render(
             "project_detail.html", env, request,
             project=project,
             worktrees=db_worktrees,
             git_status=git_status,
+            kanban_tasks=kanban_tasks,
             messages=threaded,
         )
 

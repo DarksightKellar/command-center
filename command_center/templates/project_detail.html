@@ -75,6 +75,29 @@
 
 {% include "partials/branch_status.html" %}
 
+<!-- Kanban Tasks -->
+{% if project.kanban_board_slug and kanban_tasks is defined and kanban_tasks %}
+    <div class="card" style="margin-bottom: 1.5rem;">
+        <h3 style="font-size: 1rem; margin: 0 0 0.5rem;">📋 Kanban Tasks</h3>
+        {% for t in kanban_tasks %}
+            <div style="font-size:0.85rem;padding:0.3rem 0;display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                    <span style="font-weight:600;">{{ t.title[:100] }}{% if t.title|length > 100 %}…{% endif %}</span>
+                    <div style="font-size:0.75rem;color:var(--text-muted);">
+                        {{ t.assignee or 'unassigned' }} · 
+                        <span class="status-badge status-{{ 'active' if t.status in ('ready','running') else 'blocked' }}" style="font-size:0.65rem;">{{ t.status }}</span>
+                    </div>
+                </div>
+                {% if t.status == 'blocked' %}
+                    <span style="color:var(--danger);font-size:0.75rem;">⚠ blocked</span>
+                {% elif t.status == 'running' %}
+                    <span style="color:var(--accent);font-size:0.75rem;">● running</span>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}
+
 <!-- Worktrees -->
 <div class="section-header">
     <h3>🌿 Worktrees</h3>
