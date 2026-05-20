@@ -4,7 +4,7 @@
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
             <h3 style="font-size: 1rem; margin: 0;">🌿 Pending Work</h3>
         </div>
-        
+
         <!-- Worktrees -->
         {% if active_wts %}
             <div style="margin-bottom: 0.5rem;"><strong style="font-size:0.85rem;">Active worktrees:</strong></div>
@@ -22,23 +22,29 @@
                 <strong style="font-size:0.85rem;">Unmerged branches:</strong>
             </div>
             {% for b in git_status.branches %}
-                <div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
-                    <span>
-                        🔀 <code>{{ b.name }}</code>
-                        {% if b.pushed %}
-                            <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
-                        {% else %}
-                            <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
-                        {% endif %}
-                    </span>
-                    <span style="display:flex;align-items:center;gap:0.5rem;">
-                        <span style="font-size:0.75rem;color:var(--text-muted);">needs merge</span>
-                        <form method="POST" action="/projects/{{ project.id }}/branches/{{ b.name }}/merge"
-                              onsubmit="return confirm('Merge branch {{ b.name }} into master? This will also remove its worktree.')"
-                              style="display:inline;">
-                            <button class="btn btn-primary" style="font-size:0.7rem;padding:0.2rem 0.45rem;">Merge</button>
-                        </form>
-                    </span>
+                <div style="font-size:0.85rem;padding:0.25rem 0;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+                        <div>
+                            <span>🔀 <code>{{ b.name }}</code>
+                            {% if b.pushed %}
+                                <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
+                            {% else %}
+                                <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
+                            {% endif %}
+                            </span>
+                            {% if b.desc %}
+                                <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">{{ b.desc[:120] }}{% if b.desc|length > 120 %}…{% endif %}</div>
+                            {% endif %}
+                        </div>
+                        <span style="display:flex;align-items:center;gap:0.5rem;">
+                            <span style="font-size:0.75rem;color:var(--text-muted);white-space:nowrap;">needs merge</span>
+                            <form method="POST" action="/projects/{{ project.id }}/branches/{{ b.name }}/merge"
+                                  onsubmit="return confirm('Merge branch {{ b.name }} into master? This will also remove its worktree.')"
+                                  style="display:inline;">
+                                <button class="btn btn-primary" style="font-size:0.7rem;padding:0.2rem 0.45rem;">Merge</button>
+                            </form>
+                        </span>
+                    </div>
                 </div>
             {% endfor %}
         {% endif %}

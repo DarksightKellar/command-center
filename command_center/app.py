@@ -80,10 +80,23 @@ def _get_git_status(local_path: str) -> dict:
             parts = line.split("|")
             branch_name = parts[0].lstrip("*").strip()
             remote = parts[1].strip() if len(parts) > 1 and parts[1] else None
+
+            # Get commit subject for the branch
+            desc = ""
+            try:
+                sp = subprocess.run(
+                    ["git", "log", "-1", "--format=%s", branch_name],
+                    capture_output=True, text=True, cwd=str(repo_path), timeout=5,
+                )
+                desc = sp.stdout.strip()
+            except Exception:
+                pass
+
             result["branches"].append({
                 "name": branch_name,
                 "pushed": remote is not None,
                 "remote": remote,
+                "desc": desc,
             })
     except Exception:
         pass
