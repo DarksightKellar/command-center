@@ -34,8 +34,11 @@ def _redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url=url, status_code=303)
 
 
-def _get_git_status(local_path: str) -> dict:
-    """Return git worktrees and unmerged branches for a project path."""
+def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) -> dict:
+    """Return git worktrees and unmerged branches for a project path.
+    
+    branch_msgs: optional mapping of branch_name → description from dashboard messages.
+    """
     import subprocess
     from pathlib import Path
 
@@ -63,6 +66,13 @@ def _get_git_status(local_path: str) -> dict:
                 current_wt["head"] = line.split(" ", 1)[1]
         if current_wt:
             result["worktrees"].append(current_wt)
+
+        # Add descriptions to worktrees from messages
+        if branch_msgs:
+            for wt in result["worktrees"]:
+                branch = wt.get("branch", "")
+                if branch in branch_msgs:
+                    wt["desc"] = branch_msgs[branch]
     except Exception:
         pass
 
@@ -83,14 +93,18 @@ def _get_git_status(local_path: str) -> dict:
 
             # Get commit subject for the branch
             desc = ""
-            try:
-                sp = subprocess.run(
-                    ["git", "log", "-1", "--format=%s", branch_name],
-                    capture_output=True, text=True, cwd=str(repo_path), timeout=5,
-                )
-                desc = sp.stdout.strip()
-            except Exception:
-                pass
+            # Prefer dashboard message content (has the original task description)
+            if branch_msgs and branch_name in branch_msgs:
+                desc = branch_msgs[branch_name]
+            else:
+                try:
+                    sp = subprocess.run(
+                        ["git", "log", "-1", "--format=%s", branch_name],
+                        capture_output=True, text=True, cwd=str(repo_path), timeout=5,
+                    )
+                    desc = sp.stdout.strip()
+                except Exception:
+                    pass
 
             result["branches"].append({
                 "name": branch_name,
@@ -269,7 +283,13 @@ def create_app(db: Database) -> FastAPI:
                 threaded.append(thread)
 
         # Git status — worktrees and unmerged branches
-        git_status = _get_git_status(project.local_path)
+        # Build branch → message-content mapping for cc/msg-N branches
+        branch_msgs: dict[str, str] = {}
+        for msg in messages:
+            branch_name = f"cc/msg-{msg.id}"
+            branch_msgs[branch_name] = msg.content
+
+        git_status = _get_git_status(project.local_path, branch_msgs)
 
         return _render(
             "project_detail.html", env, request,

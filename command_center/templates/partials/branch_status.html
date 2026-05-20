@@ -9,9 +9,14 @@
         {% if active_wts %}
             <div style="margin-bottom: 0.5rem;"><strong style="font-size:0.85rem;">Active worktrees:</strong></div>
             {% for wt in active_wts %}
-                <div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;">
-                    <span>📁 <code>{{ wt.branch }}</code></span>
-                    <span style="color:var(--text-muted);font-size:0.8rem;">{{ wt.path }}</span>
+                <div style="font-size:0.85rem;padding:0.25rem 0;">
+                    <div style="display:flex;justify-content:space-between;">
+                        <span>📁 <code>{{ wt.branch }}</code></span>
+                        <span style="color:var(--text-muted);font-size:0.8rem;">{{ wt.path }}</span>
+                    </div>
+                    {% if wt.desc %}
+                        <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
+                    {% endif %}
                 </div>
             {% endfor %}
         {% endif %}
