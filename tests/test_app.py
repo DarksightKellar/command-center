@@ -993,3 +993,91 @@ async def test_crud_operations_during_interrupt(client_with_git_project, tmp_pat
         capture_output=True, text=True, cwd=repo_dir, timeout=5,
     )
     assert "crud feature from interrupt" in log.stdout
+
+
+# ── Project Hide/Unhide API ──────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_hide_project_via_api(client_with_project):
+    """PATCH /api/projects/1/hide with hidden=true hides the project."""
+    resp = await client_with_project.patch(
+        "/api/projects/1/hide",
+        json={"hidden": True},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["project_id"] == 1
+    assert data["hidden"] is True
+
+
+@pytest.mark.asyncio
+async def test_unhide_project_via_api(client_with_project):
+    """PATCH /api/projects/1/hide with hidden=false unhides a hidden project."""
+    # First hide it
+    await client_with_project.patch(
+        "/api/projects/1/hide",
+        json={"hidden": True},
+    )
+    # Then unhide
+    resp = await client_with_project.patch(
+        "/api/projects/1/hide",
+        json={"hidden": False},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["hidden"] is False
+
+
+@pytest.mark.asyncio
+async def test_hide_project_not_found(client):
+    """PATCH /api/projects/999/hide returns 404 for missing project."""
+    resp = await client.patch(
+        "/api/projects/999/hide",
+        json={"hidden": True},
+    )
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_get_projects_api_filters_hidden(client_with_project):
+    """GET /api/projects excludes hidden projects."""
+    # Hide the project
+    await client_with_project.patch(
+        "/api/projects/1/hide",
+        json={"hidden": True},
+    )
+    resp = await client_with_project.get("/api/projects")
+    assert resp.status_code == 200
+    data = resp.json()
+    # Hidden project should not appear, but self-registered command-center may
+    project_names = [p["name"] for p in data["projects"]]
+    assert "test-project" not in project_names
+
+
+@pytest.mark.asyncio
+async def test_dashboard_hides_hidden_projects(client_with_project):
+    """Dashboard homepage does not show hidden projects."""
+    # Hide the project
+    await client_with_project.patch(
+        "/api/projects/1/hide",
+        json={"hidden": True},
+    )
+    resp = await client_with_project.get("/")
+    assert resp.status_code == 200
+    # The hidden project should not appear in the dashboard
+    assert "test-project" not in resp.text
+
+
+@pytest.mark.asyncio
+async def test_partial_list_hides_hidden_projects(client_with_project):
+    """HTMX partial project list excludes hidden projects."""
+    # Hide the project
+    await client_with_project.patch(
+        "/api/projects/1/hide",
+        json={"hidden": True},
+    )
+    resp = await client_with_project.get("/projects/partial/list")
+    assert resp.status_code == 200
+    # The hidden project should not appear
+    assert "test-project" not in resp.text
