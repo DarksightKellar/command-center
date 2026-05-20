@@ -1,5 +1,8 @@
 """Integration tests for the FastAPI application."""
 
+import subprocess
+from pathlib import Path
+
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
@@ -273,3 +276,70 @@ async def test_self_registration_adds_only_once(client):
     assert count >= 2, f"Expected at least 2 occurrences, got {count}"
     # Should not appear an excessive number of times (no duplicates)
     assert count <= 5, f"Too many occurrences: {count}"
+
+
+@pytest_asyncio.fixture
+async def client_with_git_repo(tmp_path: Path):
+    """Client with a project backed by a real git repo and feature worktree."""
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    subprocess.run(["git", "init", "-b", "master"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo_dir, check=True)
+
+    (repo_dir / "README.md").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_dir, check=True)
+
+    feature_wt = tmp_path / "feature-wt"
+    subprocess.run(
+        ["git", "worktree", "add", "-b", "feature/one", str(feature_wt), "master"],
+        cwd=repo_dir,
+        check=True,
+    )
+    (feature_wt / "feature.txt").write_text("feature\n", encoding="utf-8")
+    subprocess.run(["git", "add", "feature.txt"], cwd=feature_wt, check=True)
+    subprocess.run(["git", "commit", "-m", "feature commit"], cwd=feature_wt, check=True)
+
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="git-project",
+            repo_url="",
+            local_path=str(repo_dir),
+            description="git-backed project",
+        )
+    )
+
+    app = create_app(db)
+    async with app.router.lifespan_context(app):
+        pass
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+@pytest.mark.asyncio
+async def test_project_detail_shows_merge_action_for_needs_merge_branch(client_with_git_repo):
+    """Pending work with needs merge status should expose a merge action."""
+    resp = await client_with_git_repo.get("/projects/1")
+    assert resp.status_code == 200
+    assert "needs merge" in resp.text
+    assert '/projects/1/branches/feature/one/merge' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_merge_branch_route_merges_and_cleans_up_worktree(client_with_git_repo):
+    """Merging from Command Center removes the corresponding feature worktree."""
+    merge_resp = await client_with_git_repo.post(
+        "/projects/1/branches/feature/one/merge", follow_redirects=False
+    )
+    assert merge_resp.status_code in (302, 303)
+
+    detail = await client_with_git_repo.get("/projects/1")
+    assert detail.status_code == 200
+    assert "feature/one" not in detail.text
+    assert "needs merge" not in detail.text
