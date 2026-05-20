@@ -87,6 +87,46 @@ async def test_list_unread_messages(stores):
 
 
 @pytest.mark.asyncio
+async def test_list_unread_includes_user_messages(stores):
+    """list_unread includes user messages (not just agent messages)."""
+    project, mstore = stores
+    await mstore.create(
+        Message(
+            project_id=project.id,
+            sender_type="user",
+            content="User's task request",
+        )
+    )
+    unread = await mstore.list_unread()
+    assert len(unread) == 1
+    assert unread[0].sender_type == "user"
+
+
+@pytest.mark.asyncio
+async def test_list_unread_excludes_replies(stores):
+    """list_unread excludes replies (messages with parent_id)."""
+    project, mstore = stores
+    parent = await mstore.create(
+        Message(
+            project_id=project.id,
+            sender_type="user",
+            content="Main task",
+        )
+    )
+    await mstore.create(
+        Message(
+            project_id=project.id,
+            sender_type="agent",
+            content="On it",
+            parent_id=parent.id,
+        )
+    )
+    unread = await mstore.list_unread()
+    assert len(unread) == 1
+    assert unread[0].content == "Main task"
+
+
+@pytest.mark.asyncio
 async def test_mark_read(stores):
     """mark_read sets is_read to True."""
     project, mstore = stores

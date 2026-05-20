@@ -213,6 +213,17 @@ def create_app(db: Database) -> FastAPI:
         await mstore.mark_read(msg_id)
         return HTMLResponse("OK")
 
+    @app.post("/messages/{msg_id}/delete")
+    async def delete_message(msg_id: int):
+        msg = await mstore.get_by_id(msg_id)
+        if msg is None:
+            return HTMLResponse("Not found", status_code=404)
+        await mstore.delete(msg_id)
+        # Redirect back to project if it had one, otherwise to inbox
+        if msg.project_id:
+            return _redirect(f"/projects/{msg.project_id}")
+        return _redirect("/inbox")
+
     # ── Inbox ────────────────────────────────────────────────────────────
 
     @app.get("/api/inbox/count")

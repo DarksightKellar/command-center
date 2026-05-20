@@ -48,13 +48,13 @@ class MessageStore:
         return [_row_to_message(r) for r in rows]
 
     async def list_unread(self) -> Sequence[Message]:
-        """Return all unread messages across all projects, newest first."""
+        """Return all unread top-level messages across all projects, newest first."""
         async with self._db.connection() as conn:
             cursor = await conn.execute(
                 """SELECT id, project_id, worktree_id, agent_name, sender_type,
                    content, parent_id, is_read, created_at
                    FROM messages
-                   WHERE is_read = 0 AND sender_type = 'agent'
+                   WHERE is_read = 0 AND parent_id IS NULL
                    ORDER BY id DESC"""
             )
             rows = await cursor.fetchall()
@@ -94,6 +94,12 @@ class MessageStore:
             await conn.execute(
                 "UPDATE messages SET is_read = 1 WHERE id = ?", (msg_id,)
             )
+            await conn.commit()
+
+    async def delete(self, msg_id: int) -> None:
+        """Delete a message and its replies (cascade)."""
+        async with self._db.connection() as conn:
+            await conn.execute("DELETE FROM messages WHERE id = ?", (msg_id,))
             await conn.commit()
 
 

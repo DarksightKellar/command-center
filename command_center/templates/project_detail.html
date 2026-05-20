@@ -120,7 +120,7 @@
             </select>
         </div>
         <div class="form-group">
-            <label>Agent Name</label>
+            <label>Agent Name (if agent)</label>
             <input type="text" name="agent_name" placeholder="hermes">
         </div>
         <div class="form-group">
@@ -134,9 +134,23 @@
 <div class="messages-section">
     {% if messages %}
         {% for thread in messages %}
-            <div class="card message-thread" style="margin-bottom: 1rem;">
+            <div class="card message-thread" style="margin-bottom: 1rem; border-left: 3px solid var(--accent);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                    <span style="font-size: 0.75rem; color: var(--text-muted);">Thread #{{ thread[0].id }} · {{ thread|length }} message{{ 's' if thread|length != 1 }}</span>
+                    <div style="display: flex; gap: 0.25rem;">
+                        {% for msg in thread %}
+                            {% if msg.sender_type == 'agent' and not msg.is_read %}
+                                <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;"
+                                    hx-post="/messages/{{ msg.id }}/read" hx-swap="outerHTML">✓</button>
+                        {% endif %}
+                        {% endfor %}
+                        <a href="/projects/{{ project.id }}/messages" 
+                           style="font-size:0.7rem;color:var(--danger);text-decoration:none;padding:0.15rem 0.4rem;"
+                           onclick="event.preventDefault(); if(confirm('Delete entire thread?')){this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete><button class=btn style=font-size:0.7rem;padding:0.15rem 0.4rem;color:var(--danger)>confirm</button></form>'}">🗑</a>
+                    </div>
+                </div>
                 {% for msg in thread %}
-                    <div class="message message-{{ msg.sender_type }}">
+                    <div class="message message-{{ msg.sender_type }}" style="margin-left: {{ '1.5rem' if not loop.first else '0' }}; margin-bottom: {{ '0.25rem' if not loop.last else '0' }};">
                         <div class="message-header">
                             <span class="message-sender">
                                 {% if msg.sender_type == 'agent' and msg.agent_name %}
@@ -146,17 +160,24 @@
                                 {% else %}
                                     🤖 Agent
                                 {% endif %}
+                                {% if not loop.first %}
+                                    <span style="font-size:0.7rem;color:var(--text-muted);">↳ reply</span>
+                                {% endif %}
                             </span>
                             <span class="message-time">{{ msg.created_at }}</span>
                         </div>
                         <div class="message-body">{{ msg.content }}</div>
-                        {% if msg.sender_type == 'agent' and not msg.is_read and msg.id == thread[-1].id %}
-                            <div style="margin-top: 0.5rem;">
+                        {% if loop.last and msg.sender_type == 'agent' and not msg.is_read %}
+                            <div style="margin-top: 0.5rem; display: flex; gap: 0.5rem; flex-wrap: wrap;">
                                 <button class="btn"
                                     hx-post="/messages/{{ msg.id }}/read"
                                     hx-swap="outerHTML">Mark Read</button>
                                 <button class="btn btn-primary"
                                     onclick="document.getElementById('reply-form-{{ msg.id }}').classList.toggle('hidden')">Reply</button>
+                                <form method="POST" action="/messages/{{ msg.id }}/delete" style="display:inline;"
+                                    onsubmit="return confirm('Delete this message?')">
+                                    <button class="btn" style="color:var(--danger);">Delete</button>
+                                </form>
                             </div>
                             <div id="reply-form-{{ msg.id }}" class="hidden" style="margin-top: 0.5rem;">
                                 <form method="POST" action="/messages/{{ msg.id }}/reply">
