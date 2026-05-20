@@ -91,6 +91,64 @@ def _get_git_status(local_path: str) -> dict:
     return result
 
 
+def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
+    """Merge a branch into master and remove its linked worktree/branch."""
+    import subprocess
+    from pathlib import Path
+
+    repo_path = Path(local_path)
+    if not (repo_path / ".git").exists():
+        return False
+
+    merge = subprocess.run(
+        ["git", "merge", "--no-ff", branch],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=20,
+    )
+    if merge.returncode != 0:
+        return False
+
+    worktree_path: str | None = None
+    wt_list = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=5,
+    )
+    current_path: str | None = None
+    for line in wt_list.stdout.splitlines():
+        if line.startswith("worktree "):
+            current_path = line.split(" ", 1)[1]
+        elif line.startswith("branch refs/heads/"):
+            current_branch = line.split("refs/heads/", 1)[1]
+            if current_branch == branch and current_path:
+                worktree_path = current_path
+                break
+
+    if worktree_path:
+        subprocess.run(
+            ["git", "worktree", "remove", worktree_path, "--force"],
+            capture_output=True,
+            text=True,
+            cwd=str(repo_path),
+            timeout=20,
+            check=False,
+        )
+
+    subprocess.run(
+        ["git", "branch", "-d", branch],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=10,
+        check=False,
+    )
+    return True
+
+
 def create_app(db: Database) -> FastAPI:
     """Build and return the FastAPI application."""
 
@@ -250,6 +308,17 @@ def create_app(db: Database) -> FastAPI:
     @app.post("/projects/{project_id}/worktrees/{wt_id}/delete")
     async def delete_worktree(request: Request, project_id: int, wt_id: int):
         await wstore.delete(wt_id)
+        return _redirect(f"/projects/{project_id}")
+
+    @app.post("/projects/{project_id}/branches/{branch:path}/merge")
+    async def merge_branch(request: Request, project_id: int, branch: str):
+        project = await pstore.get_by_id(project_id)
+        if project is None:
+            return HTMLResponse("Not found", status_code=404)
+
+        if not _merge_branch_and_cleanup_worktree(project.local_path, branch):
+            return HTMLResponse("Merge failed", status_code=400)
+
         return _redirect(f"/projects/{project_id}")
 
     # ── Messages ─────────────────────────────────────────────────────────

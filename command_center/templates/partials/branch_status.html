@@ -22,7 +22,7 @@
                 <strong style="font-size:0.85rem;">Unmerged branches:</strong>
             </div>
             {% for b in git_status.branches %}
-                <div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;">
+                <div style="font-size:0.85rem;padding:0.25rem 0;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
                     <span>
                         🔀 <code>{{ b.name }}</code>
                         {% if b.pushed %}
@@ -31,7 +31,14 @@
                             <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
                         {% endif %}
                     </span>
-                    <span style="font-size:0.75rem;color:var(--text-muted);">needs merge</span>
+                    <span style="display:flex;align-items:center;gap:0.5rem;">
+                        <span style="font-size:0.75rem;color:var(--text-muted);">needs merge</span>
+                        <form method="POST" action="/projects/{{ project.id }}/branches/{{ b.name }}/merge"
+                              onsubmit="return confirm('Merge branch {{ b.name }} into master? This will also remove its worktree.')"
+                              style="display:inline;">
+                            <button class="btn btn-primary" style="font-size:0.7rem;padding:0.2rem 0.45rem;">Merge</button>
+                        </form>
+                    </span>
                 </div>
             {% endfor %}
         {% endif %}
