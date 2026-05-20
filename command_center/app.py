@@ -283,6 +283,65 @@ def create_app(db: Database) -> FastAPI:
 
     # ── API ──────────────────────────────────────────────────────────────
 
+    @app.get("/api/projects/{project_id}/branches")
+    async def api_project_branches(project_id: int):
+        """Return git branch status for a project: worktrees, unmerged branches, push state."""
+        project = await pstore.get_by_id(project_id)
+        if project is None:
+            return {"error": "not found"}
+
+        import subprocess
+        import pathlib
+
+        repo_path = pathlib.Path(project.local_path)
+        result = {"worktrees": [], "branches": []}
+
+        if not (repo_path / ".git").exists():
+            return result
+
+        # List git worktrees
+        try:
+            p = subprocess.run(
+                ["git", "worktree", "list", "--porcelain"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=5,
+            )
+            current_wt = {}
+            for line in p.stdout.splitlines():
+                if line.startswith("worktree "):
+                    if current_wt:
+                        result["worktrees"].append(current_wt)
+                    current_wt = {"path": line.split(" ", 1)[1]}
+                elif line.startswith("branch "):
+                    current_wt["branch"] = line.split("refs/heads/", 1)[-1]
+                elif line.startswith("HEAD "):
+                    current_wt["head"] = line.split(" ", 1)[1]
+            if current_wt:
+                result["worktrees"].append(current_wt)
+        except Exception:
+            pass
+
+        # List unmerged branches
+        try:
+            p = subprocess.run(
+                ["git", "branch", "--no-merged", "master", "--format=%(refname:short)|%(upstream:short)"],
+                capture_output=True, text=True, cwd=str(repo_path), timeout=5,
+            )
+            for line in p.stdout.splitlines():
+                if not line.strip():
+                    continue
+                parts = line.split("|")
+                branch_name = parts[0].strip()
+                remote = parts[1].strip() if len(parts) > 1 and parts[1] else None
+                result["branches"].append({
+                    "name": branch_name,
+                    "pushed": remote is not None,
+                    "remote": remote,
+                })
+        except Exception:
+            pass
+
+        return result
+
     @app.get("/api/inbox/unread")
     async def api_inbox_unread():
         unread = await mstore.list_unread()
