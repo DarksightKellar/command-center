@@ -66,12 +66,16 @@
                                 {% endif %}
                             </div>
                             <span style="display:flex;align-items:center;gap:0.5rem;">
-                                <span style="font-size:0.75rem;color:var(--text-muted);white-space:nowrap;">needs merge</span>
-                                <form method="POST" action="/projects/{{ project.id }}/branches/{{ b.name }}/merge"
-                                      onsubmit="return confirm('Merge branch {{ b.name }} into master?')"
-                                      style="display:inline;">
-                                    <button class="btn btn-primary" style="font-size:0.7rem;padding:0.2rem 0.45rem;">Merge</button>
-                                </form>
+                                {% if b.dirty %}
+                                    <span style="font-size:0.7rem;color:var(--warning);">dirty ⚠</span>
+                                {% else %}
+                                    <span style="font-size:0.75rem;color:var(--text-muted);white-space:nowrap;">needs merge</span>
+                                    <form method="POST" action="/projects/{{ project.id }}/branches/{{ b.name }}/merge"
+                                          onsubmit="return confirm('Merge branch {{ b.name }} into master?')"
+                                          style="display:inline;">
+                                        <button class="btn btn-primary" style="font-size:0.7rem;padding:0.2rem 0.45rem;">Merge</button>
+                                    </form>
+                                {% endif %}
                             </span>
                         </div>
                     </div>

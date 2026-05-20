@@ -73,6 +73,21 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
                 branch = wt.get("branch", "")
                 if branch in branch_msgs:
                     wt["desc"] = branch_msgs[branch]
+
+        # Mark worktrees as dirty if they have uncommitted changes
+        for wt in result["worktrees"]:
+            wt["dirty"] = False
+            if wt.get("branch") == "master":
+                continue
+            try:
+                sp = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    capture_output=True, text=True, cwd=wt["path"], timeout=5,
+                )
+                if sp.stdout.strip():
+                    wt["dirty"] = True
+            except Exception:
+                pass
     except Exception:
         pass
 
