@@ -127,3 +127,67 @@ async def test_update_project_fields(store):
     # Verify persistence
     refetched = await store.get_by_id(p.id)
     assert refetched.name == "renamed"
+
+
+# ── Project Hidden ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_set_hidden_flags_project(store):
+    """set_hidden marks a project as hidden."""
+    p = await store.create(
+        Project(name="to-hide", repo_url="", local_path="/tmp/to-hide")
+    )
+    result = await store.set_hidden(p.id, True)
+    assert result is True
+    assert await store.is_hidden(p.id) is True
+
+
+@pytest.mark.asyncio
+async def test_set_hidden_can_unhide(store):
+    """set_hidden can clear the hidden flag."""
+    p = await store.create(
+        Project(name="toggle", repo_url="", local_path="/tmp/toggle")
+    )
+    await store.set_hidden(p.id, True)
+    assert await store.is_hidden(p.id) is True
+
+    await store.set_hidden(p.id, False)
+    assert await store.is_hidden(p.id) is False
+
+
+@pytest.mark.asyncio
+async def test_is_hidden_defaults_to_false(store):
+    """Projects are not hidden by default."""
+    p = await store.create(
+        Project(name="default-visible", repo_url="", local_path="/tmp/visible")
+    )
+    assert await store.is_hidden(p.id) is False
+
+
+@pytest.mark.asyncio
+async def test_list_visible_excludes_hidden(store):
+    """list_visible returns only non-hidden projects."""
+    visible = await store.create(
+        Project(name="visible", repo_url="", local_path="/tmp/visible")
+    )
+    hidden = await store.create(
+        Project(name="hidden-one", repo_url="", local_path="/tmp/hidden")
+    )
+    await store.set_hidden(hidden.id, True)
+
+    projects = await store.list_visible()
+    names = [p.name for p in projects]
+    assert "visible" in names
+    assert "hidden-one" not in names
+
+
+@pytest.mark.asyncio
+async def test_list_visible_includes_unset(store):
+    """Projects with no hidden row are treated as visible."""
+    p = await store.create(
+        Project(name="fresh", repo_url="", local_path="/tmp/fresh")
+    )
+    projects = await store.list_visible()
+    names = [p.name for p in projects]
+    assert "fresh" in names

@@ -276,7 +276,7 @@ def create_app(db: Database) -> FastAPI:
 
     @app.get("/")
     async def dashboard(request: Request):
-        projects = await pstore.list_all()
+        projects = await pstore.list_visible()
         unread_count = len(await mstore.list_unread())
         return _render(
             "dashboard.html", env, request,
@@ -287,7 +287,7 @@ def create_app(db: Database) -> FastAPI:
 
     @app.get("/projects/partial/list")
     async def project_list_partial(request: Request):
-        projects = await pstore.list_all()
+        projects = await pstore.list_visible()
         return _render("partials/project_list.html", env, request, projects=projects)
 
     @app.post("/projects")
@@ -583,6 +583,51 @@ def create_app(db: Database) -> FastAPI:
             pass
 
         return result
+
+    # ── Project Hide/Unhide ───────────────────────────────────────────────
+
+    @app.patch("/api/projects/{project_id}/hide")
+    async def api_toggle_hide(request: Request, project_id: int):
+        """Hide or unhide a project for the current user."""
+        import json as _json
+
+        project = await pstore.get_by_id(project_id)
+        if project is None:
+            return create_json_response({"error": "not found"}, 404)
+
+        try:
+            body = await request.json()
+        except _json.JSONDecodeError:
+            body = {}
+
+        hidden = bool(body.get("hidden", False))
+        await pstore.set_hidden(project_id, hidden)
+
+        return create_json_response({
+            "project_id": project_id,
+            "hidden": hidden,
+        })
+
+    @app.get("/api/projects")
+    async def api_list_projects():
+        """Return all visible (non-hidden) projects as JSON."""
+        projects = await pstore.list_visible()
+        return {
+            "projects": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "repo_url": p.repo_url,
+                    "local_path": p.local_path,
+                    "description": p.description,
+                    "status": p.status,
+                    "kanban_board_slug": p.kanban_board_slug,
+                    "created_at": p.created_at,
+                    "updated_at": p.updated_at,
+                }
+                for p in projects
+            ]
+        }
 
     @app.get("/api/inbox/unread")
     async def api_inbox_unread():
