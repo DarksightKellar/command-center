@@ -65,7 +65,7 @@ async def test_sync_detection_pass_creates_message_for_repo_behind_and_skips_cle
         Project(name="clean", repo_url="git@example.com/clean.git", local_path=str(clean_repo), kanban_board_slug="board-b")
     )
 
-    lines = await run_sync_detection_pass(db_path)
+    lines = await run_sync_detection_pass(db_path, auto_pull=False)
 
     assert any("SYNC_MSG" in line and "behind" in line for line in lines)
     assert not any("clean" in line and "SYNC_MSG" in line for line in lines)
