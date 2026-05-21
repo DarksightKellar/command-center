@@ -1,11 +1,14 @@
 """Project CRUD operations."""
 
+import logging
 import sqlite3
 from pathlib import Path
 from typing import Optional, Sequence
 
 from command_center.db import Database
 from command_center.models import Project
+
+logger = logging.getLogger(__name__)
 
 # Overridable for tests
 _KANBAN_HOME: Path = Path.home() / ".hermes" / "kanban"
@@ -37,6 +40,7 @@ def has_running_tasks(kanban_board_slug: str | None) -> bool:
         conn.close()
         return row is not None and bool(row[0])
     except Exception:
+        logger.warning("Failed to query running tasks for board %s:", kanban_board_slug, exc_info=True)
         return False
 
 

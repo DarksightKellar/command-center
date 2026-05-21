@@ -5,7 +5,7 @@
             <div class="project-card-header">
                 <h3><a href="/projects/{{ project.id }}">{{ project.name }}</a></h3>
                 <div style="display: flex; align-items: center; gap: 0.5rem;">
-                    {% if running_projects.get(project.id) %}
+                    {% if running_projects is defined and running_projects.get(project.id) %}
                         <span class="running-indicator"
                               title="Running tasks active"
                               aria-label="Running tasks active for {{ project.name }}"

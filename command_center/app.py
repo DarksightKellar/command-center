@@ -1,6 +1,7 @@
 """FastAPI application factory."""
 
 import asyncio
+import logging
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,17 +24,36 @@ from command_center.worktrees import WorktreeStore
 SELF_REPO_PATH: str | None = None
 SELF_REPO_URL = "https://github.com/DarksightKellar/command-center"
 
+logger = logging.getLogger(__name__)
+
 
 def _render(
-    template_name: str, env: Environment, request: Request, **kwargs
+    template_name: str, env: Environment, request: Request, status_code: int = 200, **kwargs
 ) -> HTMLResponse:
     """Render a Jinja2 template with the given context."""
     template = env.get_template(template_name)
-    return HTMLResponse(template.render(request=request, **kwargs))
+    return HTMLResponse(template.render(request=request, **kwargs), status_code=status_code)
 
 
 def _redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url=url, status_code=303)
+
+
+def _error_page(
+    env: Environment,
+    request: Request,
+    status_code: int,
+    title: str,
+    detail: str = "",
+) -> HTMLResponse:
+    """Render a user-friendly error page."""
+    return _render(
+        "error.html", env, request,
+        status_code=status_code,
+        title=title,
+        detail=detail,
+        code=status_code,
+    )
 
 
 def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) -> dict:
@@ -89,11 +109,10 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
                 if sp.stdout.strip():
                     wt["dirty"] = True
             except Exception:
-                pass
+                logger.warning("Failed to check dirty status for worktree %s:",
+                               wt.get("path", "?"), exc_info=True)
     except Exception:
-        pass
-
-    # List unmerged branches
+        logger.warning("Failed to list git worktrees for %s:", repo_path, exc_info=True)
     try:
         p = subprocess.run(
             ["git", "branch", "--no-merged", "master",
@@ -121,7 +140,8 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
                     )
                     desc = sp.stdout.strip()
                 except Exception:
-                    pass
+                    logger.warning("Failed to get commit description for branch %s:",
+                                   branch_name, exc_info=True)
 
             result["branches"].append({
                 "name": branch_name,
@@ -130,7 +150,7 @@ def _get_git_status(local_path: str, branch_msgs: dict[str, str] | None = None) 
                 "desc": desc,
             })
     except Exception:
-        pass
+        logger.warning("Failed to list unmerged branches for %s:", repo_path, exc_info=True)
 
     return result
 
@@ -176,6 +196,7 @@ def _get_kanban_tasks(board_slug: str) -> list[dict]:
             tasks.append(d)
         return tasks
     except Exception:
+        logger.warning("Failed to read kanban tasks for board %s:", board_slug, exc_info=True)
         return []
 
 
@@ -355,6 +376,14 @@ def create_app(db: Database) -> FastAPI:
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    @app.exception_handler(Exception)
+    async def global_exception_handler(request: Request, exc: Exception):
+        """Catch-all for unhandled exceptions — renders error page instead of raw traceback."""
+        logger.exception("Unhandled exception on %s %s:", request.method, request.url.path)
+        return _error_page(env, request, 500, "Internal Server Error",
+                           "Something went wrong. The error has been logged. "
+                           "Check the server logs for details.")
+
     # ── Dashboard ────────────────────────────────────────────────────────
 
     @app.get("/")
@@ -405,7 +434,8 @@ def create_app(db: Database) -> FastAPI:
     async def project_detail(request: Request, project_id: int):
         project = await pstore.get_by_id(project_id)
         if project is None:
-            return HTMLResponse("Not found", status_code=404)
+            return _error_page(env, request, 404, "Project Not Found",
+                               f"No project exists with ID {project_id}.")
 
         # Decode merge_error query param if present
         merge_error: str | None = None
@@ -504,7 +534,8 @@ def create_app(db: Database) -> FastAPI:
     ):
         project = await pstore.get_by_id(project_id)
         if project is None:
-            return HTMLResponse("Not found", status_code=404)
+            return _error_page(env, request, 404, "Project Not Found",
+                               f"No project exists with ID {project_id}.")
 
         wt_path = f"{project.local_path}/{name}"
         await wstore.create(
@@ -528,7 +559,8 @@ def create_app(db: Database) -> FastAPI:
     async def merge_branch(request: Request, project_id: int, branch: str):
         project = await pstore.get_by_id(project_id)
         if project is None:
-            return HTMLResponse("Not found", status_code=404)
+            return _error_page(env, request, 404, "Project Not Found",
+                               f"No project exists with ID {project_id}.")
 
         success, error = _merge_branch_and_cleanup_worktree(project.local_path, branch)
         if not success:
@@ -569,7 +601,8 @@ def create_app(db: Database) -> FastAPI:
     ):
         parent = await mstore.get_by_id(msg_id)
         if parent is None:
-            return HTMLResponse("Not found", status_code=404)
+            return _error_page(env, request, 404, "Message Not Found",
+                               f"No message exists with ID {msg_id}.")
 
         await mstore.create(
             Message(
@@ -592,7 +625,8 @@ def create_app(db: Database) -> FastAPI:
     async def delete_message(msg_id: int):
         msg = await mstore.get_by_id(msg_id)
         if msg is None:
-            return HTMLResponse("Not found", status_code=404)
+            return _error_page(env, request, 404, "Message Not Found",
+                               f"No message exists with ID {msg_id}.")
         await mstore.delete(msg_id)
         # Redirect back to project if it had one, otherwise to inbox
         if msg.project_id:
@@ -961,7 +995,8 @@ def create_app(db: Database) -> FastAPI:
                 if dirty_check.stdout.strip():
                     uncommitted = True
             except Exception:
-                pass
+                logger.warning("Failed to check dirty status for worktree at %s:",
+                               wt_path, exc_info=True)
 
         if uncommitted:
             return create_json_response(
@@ -1019,7 +1054,7 @@ def create_app(db: Database) -> FastAPI:
             )
             wt_removed = wt_remove.returncode == 0
         except Exception:
-            pass
+            logger.warning("Failed to remove worktree at %s:", wt_path, exc_info=True)
 
         # 7. Remove branch
         try:
@@ -1029,7 +1064,7 @@ def create_app(db: Database) -> FastAPI:
                 check=False,
             )
         except Exception:
-            pass
+            logger.warning("Failed to remove branch %s:", branch, exc_info=True)
 
         # 8. Update DB
         await wstore.update_status(wt.id, "merged")
