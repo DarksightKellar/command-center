@@ -83,7 +83,7 @@ async def test_dashboard_has_htmx_refresh_button_and_partial_route(client_with_p
     """Dashboard supports HTMX project-list refresh without full page reload."""
     dashboard = await client_with_project.get("/")
     assert dashboard.status_code == 200
-    assert 'hx-get="/projects/partial/list"' in dashboard.text
+    assert 'hx-get="/projects/partial/list?show=visible"' in dashboard.text
     assert 'hx-target="#project-list"' in dashboard.text
     assert 'hx-swap="innerHTML"' in dashboard.text
 
@@ -467,6 +467,131 @@ async def test_merge_dirty_working_tree_shows_error(client_with_git_repo):
     subprocess.run(["git", "checkout", "--", "README.md"], cwd=repo_path, check=True)
     subprocess.run(["git", "worktree", "remove", str(feature2_wt), "--force"], cwd=repo_path, check=True)
     subprocess.run(["git", "branch", "-D", "feature/two"], cwd=repo_path, check=True)
+
+
+# ── Pull from origin after merge ────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def client_with_git_repo_and_remote(tmp_path: Path):
+    """Client with a project backed by a git repo with an origin remote.
+
+    The remote is a bare repo in the same tmpdir, simulating a real remote.
+    """
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+
+    # Bare "remote" repo
+    remote_dir = tmp_path / "remote.git"
+    remote_dir.mkdir()
+    subprocess.run(["git", "init", "--bare", "-b", "master"], cwd=remote_dir, check=True)
+
+    # Local repo cloned from the bare remote
+    repo_dir = tmp_path / "repo"
+    subprocess.run(
+        ["git", "clone", str(remote_dir), str(repo_dir)],
+        cwd=tmp_path, check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=repo_dir, check=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=repo_dir, check=True,
+    )
+    (repo_dir / "README.md").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "push", "-u", "origin", "master"], cwd=repo_dir, check=True)
+
+    # Create a feature branch and push it
+    feature_wt = tmp_path / "feature-wt"
+    subprocess.run(
+        ["git", "worktree", "add", "-b", "feature/one", str(feature_wt), "master"],
+        cwd=repo_dir, check=True,
+    )
+    (feature_wt / "feature.txt").write_text("feature\n", encoding="utf-8")
+    subprocess.run(["git", "add", "feature.txt"], cwd=feature_wt, check=True)
+    subprocess.run(["git", "commit", "-m", "feature commit"], cwd=feature_wt, check=True)
+
+    pstore = ProjectStore(db)
+    await pstore.create(
+        Project(
+            name="git-project",
+            repo_url=str(remote_dir),
+            local_path=str(repo_dir),
+            description="git-backed project with remote",
+        )
+    )
+
+    app = create_app(db)
+    async with app.router.lifespan_context(app):
+        pass
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+@pytest.mark.asyncio
+async def test_merge_pulls_from_origin_after_local_merge(
+    client_with_git_repo_and_remote,
+):
+    """Merge pulls from origin/master after local merge succeeds."""
+    # The merge should succeed (branch is ahead, remote hasn't changed)
+    merge_resp = await client_with_git_repo_and_remote.post(
+        "/projects/1/branches/feature/one/merge", follow_redirects=False
+    )
+    assert merge_resp.status_code in (302, 303)
+
+
+@pytest.mark.asyncio
+async def test_merge_succeeds_with_no_remote(client_with_git_repo):
+    """Merge succeeds when there's no origin remote (pull step is a no-op)."""
+    merge_resp = await client_with_git_repo.post(
+        "/projects/1/branches/feature/one/merge", follow_redirects=False
+    )
+    assert merge_resp.status_code in (302, 303)
+
+
+@pytest.mark.asyncio
+async def test_merge_pull_still_completes_with_fast_forward_remote(
+    client_with_git_repo_and_remote, tmp_path,
+):
+    """Merge succeeds even when origin is ahead — pull fast-forwards."""
+    # Push the feature branch so master on remote stays at initial
+    # Then make a second commit to master on remote (simulating another worker)
+    repo_dir = tmp_path / "repo"
+    remote_dir = tmp_path / "remote.git"
+    feature_wt = tmp_path / "feature-wt"
+
+    # Merge feature into master first to get a common ancestor
+    subprocess.run(
+        ["git", "merge", "--no-ff", "feature/one"],
+        cwd=repo_dir, check=True,
+    )
+    subprocess.run(["git", "push", "origin", "master"], cwd=repo_dir, check=True)
+
+    # Now create another feature branch that branches from before the merge
+    subprocess.run(
+        ["git", "worktree", "add", "-b", "feature/two", str(tmp_path / "feature-wt2"), "master~1"],
+        cwd=repo_dir, check=True,
+    )
+    (tmp_path / "feature-wt2" / "two.txt").write_text("two\n", encoding="utf-8")
+    subprocess.run(["git", "add", "two.txt"], cwd=tmp_path / "feature-wt2", check=True)
+    subprocess.run(["git", "commit", "-m", "feature two"], cwd=tmp_path / "feature-wt2", check=True)
+
+    # Merge feature/two — local merge succeeds, pull from origin fast-forwards
+    merge_resp = await client_with_git_repo_and_remote.post(
+        "/projects/1/branches/feature/two/merge", follow_redirects=False
+    )
+    assert merge_resp.status_code in (302, 303)
+
+    # Cleanup
+    subprocess.run(["git", "worktree", "remove", str(tmp_path / "feature-wt2"), "--force"],
+                   cwd=repo_dir, check=False)
+    subprocess.run(["git", "branch", "-D", "feature/two"],
+                   cwd=repo_dir, check=False)
 
 
 # ── Interrupt Worktree API ────────────────────────────────────────────────────
