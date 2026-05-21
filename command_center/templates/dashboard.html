@@ -6,11 +6,23 @@
         <div style="display: flex; gap: 0.5rem;">
             <button
                 class="btn"
-                hx-get="/projects/partial/list"
+                hx-get="/projects/partial/list?show=visible"
                 hx-target="#project-list"
                 hx-swap="innerHTML"
             >
                 ↻ Refresh
+            </button>
+            <button class="btn toggle-btn"
+                id="show-hidden-toggle"
+                type="button"
+                role="button"
+                data-showing="visible"
+                aria-pressed="false"
+                hx-get="/projects/partial/list?show=hidden"
+                hx-target="#project-list"
+                hx-swap="innerHTML">
+                <span class="toggle-indicator" aria-hidden="true">▸</span>
+                Show Hidden
             </button>
             <button class="btn btn-primary toggle-btn"
                 type="button"

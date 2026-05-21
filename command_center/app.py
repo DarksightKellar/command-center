@@ -250,6 +250,12 @@ def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> tuple[bo
         detail = merge.stderr.strip() or merge.stdout.strip() or "Unknown error"
         return False, f"Merge failed: {detail}"
 
+    # Pull from origin/master to incorporate remote changes
+    pull_ok, pull_err = _pull_origin_master(local_path)
+    if not pull_ok:
+        # Pull failed — don't clean up, user needs to resolve
+        return False, pull_err
+
     worktree_path: str | None = None
     wt_list = subprocess.run(
         ["git", "worktree", "list", "--porcelain"],
@@ -287,6 +293,93 @@ def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> tuple[bo
         check=False,
     )
     return True, None
+
+
+def _pull_origin_master(local_path: str) -> tuple[bool, str | None]:
+    """Fetch and pull from origin/master after a merge.
+
+    Returns (success, error_message).  error_message is None on success.
+    If pull produces merge conflicts, aborts the merge and returns the conflict
+    message.
+
+    Safe to call when there is no remote configured — returns success silently.
+    """
+    import subprocess
+    from pathlib import Path
+
+    repo_path = Path(local_path)
+
+    # Check if origin remote exists
+    remote_check = subprocess.run(
+        ["git", "remote", "get-url", "origin"],
+        capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+    )
+    if remote_check.returncode != 0:
+        # No remote — nothing to pull
+        return True, None
+
+    # Fetch to get the latest remote state
+    fetch = subprocess.run(
+        ["git", "fetch", "origin", "master"],
+        capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+    )
+    if fetch.returncode != 0:
+        # Fetch failed (network, auth) — non-fatal, log and continue
+        detail = fetch.stderr.strip() or "Unknown error"
+        return True, f"Pull skipped — fetch from origin failed: {detail}"
+
+    # Check if we're behind origin/master
+    behind = subprocess.run(
+        ["git", "rev-list", "--count", "HEAD..origin/master"],
+        capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+    )
+    behind_count = int(behind.stdout.strip() or "0")
+    if behind_count == 0:
+        # Already up to date or ahead
+        return True, None
+
+    # Try fast-forward first (safest)
+    pull = subprocess.run(
+        ["git", "merge", "--ff-only", "origin/master"],
+        capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+    )
+    if pull.returncode == 0:
+        return True, None
+
+    # --ff-only failed; try a merge
+    combined = pull.stdout + pull.stderr
+    if "CONFLICT" in combined or "Automatic merge failed" in combined:
+        # Merge conflict — abort and report
+        subprocess.run(
+            ["git", "merge", "--abort"],
+            capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+        )
+        return False, (
+            f"Merge conflict while pulling from origin/master ({behind_count} commits behind). "
+            "Resolve manually with: git pull origin master"
+        )
+
+    # Other failure — try explicit merge
+    pull2 = subprocess.run(
+        ["git", "-c", "pull.rebase=false", "merge", "--no-edit", "origin/master"],
+        capture_output=True, text=True, cwd=str(repo_path), timeout=30,
+    )
+    if pull2.returncode == 0:
+        return True, None
+
+    combined2 = pull2.stdout + pull2.stderr
+    if "CONFLICT" in combined2:
+        subprocess.run(
+            ["git", "merge", "--abort"],
+            capture_output=True, text=True, cwd=str(repo_path), timeout=10,
+        )
+        return False, (
+            f"Merge conflict while pulling from origin/master ({behind_count} commits behind). "
+            "Resolve manually with: git pull origin master"
+        )
+
+    detail = pull2.stderr.strip() or pull2.stdout.strip() or "Unknown error"
+    return False, f"Pull from origin/master failed ({behind_count} behind): {detail}"
 
 
 async def _run_periodic_sync(db_path: Path, interval: int) -> None:
@@ -1044,6 +1137,11 @@ def create_app(db: Database) -> FastAPI:
             merge_success = True
         except subprocess.TimeoutExpired:
             return create_json_response({"error": "merge timed out"}, 500)
+
+        # Pull from origin/master to incorporate remote changes
+        pull_ok, pull_err = _pull_origin_master(str(repo_path))
+        if not pull_ok:
+            return create_json_response({"error": pull_err}, 409)
 
         # 6. Remove worktree from disk
         wt_removed = False

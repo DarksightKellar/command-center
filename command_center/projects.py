@@ -189,6 +189,20 @@ class ProjectStore:
             rows = await cursor.fetchall()
         return [_row_to_project(r) for r in rows]
 
+    async def list_hidden(self) -> Sequence[Project]:
+        """Return all hidden projects, most recent first."""
+        async with self._db.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT p.id, p.name, p.repo_url, p.local_path, p.description, p.status,
+                   p.kanban_board_slug, p.created_at, p.updated_at
+                   FROM projects p
+                   INNER JOIN project_hidden h ON p.id = h.project_id
+                   WHERE h.hidden = 1
+                   ORDER BY p.id DESC"""
+            )
+            rows = await cursor.fetchall()
+        return [_row_to_project(r) for r in rows]
+
 
 def _row_to_project(row: tuple) -> Project:
     return Project(

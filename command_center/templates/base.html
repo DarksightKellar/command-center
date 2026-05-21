@@ -44,6 +44,36 @@
                 indicator.textContent = isExpanded ? '▾' : '▸';
             }
         }
+
+        // Show Hidden toggle — flips filter state and reloads project list
+        document.addEventListener('htmx:afterRequest', function(evt) {
+            var trigger = evt.detail.elt;
+            if (!trigger || trigger.id !== 'show-hidden-toggle') return;
+
+            var btn = trigger;
+            var showing = btn.dataset.showing;
+            if (showing === 'visible') {
+                btn.dataset.showing = 'hidden';
+                btn.setAttribute('hx-get', '/projects/partial/list?show=visible');
+                btn.innerHTML = '<span class="toggle-indicator" aria-hidden="true">▾</span> Show Visible';
+                btn.setAttribute('aria-pressed', 'true');
+                btn.classList.add('is-active');
+            } else {
+                btn.dataset.showing = 'visible';
+                btn.setAttribute('hx-get', '/projects/partial/list?show=hidden');
+                btn.innerHTML = '<span class="toggle-indicator" aria-hidden="true">▸</span> Show Hidden';
+                btn.setAttribute('aria-pressed', 'false');
+                btn.classList.remove('is-active');
+            }
+            htmx.process(btn);
+
+            // Also update the Refresh button to respect current filter
+            var refreshBtn = document.querySelector('button[hx-get^="/projects/partial/list"]');
+            if (refreshBtn && refreshBtn.id !== 'show-hidden-toggle') {
+                refreshBtn.setAttribute('hx-get', '/projects/partial/list?show=' + btn.dataset.showing);
+                htmx.process(refreshBtn);
+            }
+        });
     </script>
 </body>
 </html>

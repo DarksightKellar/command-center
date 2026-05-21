@@ -177,6 +177,38 @@ main {
     color: #fff;
 }
 
+.btn-sm {
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8rem;
+}
+
+.hide-btn, .unhide-btn {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--text-muted);
+    transition: color 0.2s, border-color 0.2s;
+}
+
+.hide-btn:hover {
+    color: var(--warning);
+    border-color: var(--warning);
+}
+
+.unhide-btn:hover {
+    color: var(--success);
+    border-color: var(--success);
+}
+
+/* Hidden project card */
+.project-hidden {
+    opacity: 0.6;
+    border-style: dashed;
+}
+
+.project-hidden:hover {
+    opacity: 0.85;
+}
+
 .toggle-btn {
     display: inline-flex;
     align-items: center;
