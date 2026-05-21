@@ -28,11 +28,11 @@ logger = logging.getLogger(__name__)
 
 
 def _render(
-    template_name: str, env: Environment, request: Request, **kwargs
+    template_name: str, env: Environment, request: Request, status_code: int = 200, **kwargs
 ) -> HTMLResponse:
     """Render a Jinja2 template with the given context."""
     template = env.get_template(template_name)
-    return HTMLResponse(template.render(request=request, **kwargs))
+    return HTMLResponse(template.render(request=request, **kwargs), status_code=status_code)
 
 
 def _redirect(url: str) -> RedirectResponse:
@@ -52,7 +52,7 @@ def _error_page(
         status_code=status_code,
         title=title,
         detail=detail,
-        status_code_val=status_code,
+        code=status_code,
     )
 
 
