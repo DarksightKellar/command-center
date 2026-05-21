@@ -412,3 +412,28 @@ main {
     text-decoration: none;
     font-size: 0.9rem;
 }
+
+/* ── Icon System ────────────────────────────────────────────────────────── */
+
+.cc-icon {
+    display: inline-block;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+/* Toggle button icon indicator */
+.toggle-indicator .ti-collapsed { display: inline; }
+.toggle-indicator .ti-expanded { display: none; }
+.is-active .toggle-indicator .ti-collapsed { display: none; }
+.is-active .toggle-indicator .ti-expanded { display: inline; }
+
+/* Button icon alignment */
+.btn .cc-icon {
+    vertical-align: text-bottom;
+    margin-bottom: 0.3em;
+}
+
+.btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}

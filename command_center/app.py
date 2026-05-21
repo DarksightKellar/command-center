@@ -265,6 +265,10 @@ def create_app(db: Database) -> FastAPI:
         return await call_next(request)
 
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
+    # Register icons macro as a global so every template can use {{ icon(...) }}
+    env.globals["icon"] = getattr(
+        env.get_template("macros/icons.html").module, "icon"
+    )
     pstore = ProjectStore(db)
     wstore = WorktreeStore(db)
     mstore = MessageStore(db)

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="breadcrumb">
-    <a href="/">⚡ Command Center</a> &rsaquo; {{ project.name }}
+    <a href="/">{{ icon("bolt") }} Command Center</a> &rsaquo; {{ project.name }}
 </div>
 
 <div class="page-header">
@@ -33,7 +33,10 @@
         data-toggle-target="edit-board-form"
         aria-controls="edit-board-form"
         aria-pressed="false"
-        onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">▸</span> ✏️ Edit Metadata</button>
+        onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">
+            <span class="ti-collapsed">{{ icon("chevron-right", size="sm") }}</span>
+            <span class="ti-expanded">{{ icon("chevron-down", size="sm") }}</span>
+        </span> Edit Metadata</button>
 </div>
 
 <div id="edit-board-form" class="card hidden toggle-target" style="margin-bottom: 1rem;">
@@ -78,7 +81,7 @@
 <!-- Kanban Tasks -->
 {% if project.kanban_board_slug and kanban_tasks is defined and kanban_tasks %}
     <div class="card" style="margin-bottom: 1.5rem;">
-        <h3 style="font-size: 1rem; margin: 0 0 0.5rem;">📋 Kanban Tasks</h3>
+        <h3 style="font-size: 1rem; margin: 0 0 0.5rem;">{{ icon("list") }} Kanban Tasks</h3>
         {% for t in kanban_tasks %}
             <div style="font-size:0.85rem;padding:0.3rem 0;display:flex;justify-content:space-between;align-items:center;">
                 <div>
@@ -95,7 +98,7 @@
 
 <!-- Worktrees -->
 <div class="section-header">
-    <h3>🌿 Worktrees</h3>
+    <h3>{{ icon("branch") }} Worktrees</h3>
     <button class="btn btn-primary toggle-btn"
         type="button"
         role="button"
@@ -103,8 +106,11 @@
         aria-controls="add-worktree-form"
         aria-pressed="false"
         onclick="toggleButtonState(this)">
-        <span class="toggle-indicator" aria-hidden="true">▸</span>
-        + New Worktree
+        <span class="toggle-indicator" aria-hidden="true">
+            <span class="ti-collapsed">{{ icon("chevron-right", size="sm") }}</span>
+            <span class="ti-expanded">{{ icon("chevron-down", size="sm") }}</span>
+        </span>
+        {{ icon("plus", size="sm") }} New Worktree
     </button>
 </div>
 
@@ -148,7 +154,7 @@
                         {% endif %}
                     </h4>
                     <div class="meta">
-                        <div>📁 {{ wt.path }}</div>
+                        <div>{{ icon("folder", size="sm") }} {{ wt.path }}</div>
                         {% if wt.desc %}
                             <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.25rem;">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
                         {% endif %}
@@ -162,9 +168,9 @@
                 <div>
                     <h4>{{ wt.name }}</h4>
                     <div class="meta">
-                        <div>🌿 {{ wt.branch }}</div>
-                        {% if wt.purpose %}<div>📝 {{ wt.purpose }}</div>{% endif %}
-                        {% if wt.agent_name %}<div>🤖 {{ wt.agent_name }}</div>{% endif %}
+                        <div>{{ icon("branch", size="sm") }} {{ wt.branch }}</div>
+                        {% if wt.purpose %}<div>{{ icon("info", size="sm") }} {{ wt.purpose }}</div>{% endif %}
+                        {% if wt.agent_name %}<div>{{ icon("user", size="sm") }} {{ wt.agent_name }}</div>{% endif %}
                         <div style="margin-top: 0.25rem;">
                             <span class="status-badge status-{{ wt.status }}">{{ wt.status }}</span>
                         </div>
@@ -172,7 +178,7 @@
                 </div>
                 <form method="POST" action="/projects/{{ project.id }}/worktrees/{{ wt.id }}/delete"
                       onsubmit="return confirm('Delete worktree {{ wt.name }}?')">
-                    <button class="btn btn-danger" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">✕</button>
+                    <button class="btn btn-danger" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">{{ icon("cross") }}</button>
                 </form>
             </div>
         {% endfor %}
@@ -185,7 +191,7 @@
 
 <!-- Messages -->
 <div class="section-header">
-    <h3>💬 Messages</h3>
+    <h3>{{ icon("envelope") }} Messages</h3>
     <button class="btn btn-primary toggle-btn"
         type="button"
         role="button"
@@ -193,8 +199,11 @@
         aria-controls="new-message-form"
         aria-pressed="false"
         onclick="toggleButtonState(this)">
-        <span class="toggle-indicator" aria-hidden="true">▸</span>
-        + New Message
+        <span class="toggle-indicator" aria-hidden="true">
+            <span class="ti-collapsed">{{ icon("chevron-right", size="sm") }}</span>
+            <span class="ti-expanded">{{ icon("chevron-down", size="sm") }}</span>
+        </span>
+        {{ icon("plus", size="sm") }} New Message
     </button>
 </div>
 
@@ -229,12 +238,12 @@
                         {% for msg in thread %}
                             {% if msg.sender_type == 'agent' and not msg.is_read %}
                                 <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;"
-                                    hx-post="/messages/{{ msg.id }}/read" hx-swap="outerHTML">✓</button>
+                                    hx-post="/messages/{{ msg.id }}/read" hx-swap="outerHTML">{{ icon("check") }}</button>
                         {% endif %}
                         {% endfor %}
                         <a href="/projects/{{ project.id }}/messages" 
                            style="font-size:0.7rem;color:var(--danger);text-decoration:none;padding:0.15rem 0.4rem;"
-                           onclick="event.preventDefault(); this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete><button class=btn style=font-size:0.7rem;padding:0.15rem 0.4rem;color:var(--danger)>confirm</button></form>'">🗑</a>
+                           onclick="event.preventDefault(); this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete><button class=btn style=font-size:0.7rem;padding:0.15rem 0.4rem;color:var(--danger)>confirm</button></form>'">{{ icon("trash") }}</a>
                     </div>
                 </div>
                 {% for msg in thread %}
@@ -242,14 +251,14 @@
                         <div class="message-header">
                             <span class="message-sender">
                                 {% if msg.sender_type == 'agent' and msg.agent_name %}
-                                    🤖 {{ msg.agent_name }}
+                                    {{ icon("user", size="sm") }} {{ msg.agent_name }}
                                 {% elif msg.sender_type == 'user' %}
-                                    👤 You
+                                    {{ icon("user", size="sm") }} You
                                 {% else %}
-                                    🤖 Agent
+                                    {{ icon("user", size="sm") }} Agent
                                 {% endif %}
                                 {% if not loop.first %}
-                                    <span style="font-size:0.7rem;color:var(--text-muted);">↳ reply</span>
+                                    <span style="font-size:0.7rem;color:var(--text-muted);">{{ icon("arrow-up", size="sm") }} reply</span>
                                 {% endif %}
                             </span>
                             <span class="message-time">{{ msg.created_at }}</span>
@@ -266,7 +275,10 @@
                                     data-toggle-target="reply-form-{{ msg.id }}"
                                     aria-controls="reply-form-{{ msg.id }}"
                                     aria-pressed="false"
-                                    onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">▸</span> Reply</button>
+                                    onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">
+                                        <span class="ti-collapsed">{{ icon("chevron-right", size="sm") }}</span>
+                                        <span class="ti-expanded">{{ icon("chevron-down", size="sm") }}</span>
+                                    </span> Reply</button>
                                 <form method="POST" action="/messages/{{ msg.id }}/delete" style="display:inline;"
                                     onsubmit="return confirm('Delete this message?')">
                                     <button class="btn" style="color:var(--danger);">Delete</button>

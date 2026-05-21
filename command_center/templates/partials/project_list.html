@@ -10,9 +10,9 @@
                 <p class="project-desc">{{ project.description }}</p>
             {% endif %}
             <div class="project-meta">
-                <span>📁 {{ project.local_path }}</span>
+                <span>{{ icon("folder", size="sm") }} {{ project.local_path }}</span>
                 {% if project.repo_url %}
-                    <span>🔗 {{ project.repo_url }}</span>
+                    <span>{{ icon("link", size="sm") }} {{ project.repo_url }}</span>
                 {% endif %}
             </div>
         </div>

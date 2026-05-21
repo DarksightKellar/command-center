@@ -33,16 +33,16 @@
     {% if has_pending or has_progress %}
     <div class="card" style="margin-bottom: 1.5rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-            <h3 style="font-size: 1rem; margin: 0;">🌿 Pending Work</h3>
+            <h3 style="font-size: 1rem; margin: 0;">{{ icon("branch") }} Pending Work</h3>
         </div>
 
         {% if has_pending %}
             <div style="margin-bottom: 0.75rem;">
-                <strong style="font-size:0.85rem;">⏳ Pending:</strong>
+                <strong style="font-size:0.85rem;">{{ icon("clock") }} Pending:</strong>
                 {% for wt in pending_wts %}
                     <div style="font-size:0.85rem;padding:0.25rem 0;">
                         <div style="display:flex;justify-content:space-between;">
-                            <span>📁 <code>{{ wt.branch }}</code></span>
+                            <span>{{ icon("folder", size="sm") }} <code>{{ wt.branch }}</code></span>
                             <span style="color:var(--text-muted);font-size:0.8rem;">{{ wt.path }}</span>
                         </div>
                         {% if wt.desc %}
@@ -54,11 +54,11 @@
                     <div style="font-size:0.85rem;padding:0.25rem 0;">
                         <div style="display:flex;justify-content:space-between;align-items:flex-start;">
                             <div>
-                                <span>🔀 <code>{{ b.name }}</code>
+                                <span>{{ icon("merge", size="sm") }} <code>{{ b.name }}</code>
                                 {% if b.pushed %}
-                                    <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
+                                    <span style="color:var(--success);font-size:0.75rem;">pushed {{ icon("check", size="sm") }}</span>
                                 {% else %}
-                                    <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
+                                    <span style="color:var(--warning);font-size:0.75rem;">local only {{ icon("warning", size="sm") }}</span>
                                 {% endif %}
                                 </span>
                                 {% if b.desc %}
@@ -81,12 +81,12 @@
 
         {% if has_progress %}
             <div style="margin-top: {{ '0.75rem' if has_pending else '0' }};">
-                <strong style="font-size:0.85rem;">🔄 In Progress:</strong>
+                <strong style="font-size:0.85rem;">{{ icon("refresh") }} In Progress:</strong>
                 {% for wt in progress_wts %}
                     <div style="font-size:0.85rem;padding:0.25rem 0;">
                         <div style="display:flex;justify-content:space-between;">
                             <span>
-                                📁 <code>{{ wt.branch }}</code>
+                                {{ icon("folder", size="sm") }} <code>{{ wt.branch }}</code>
                                 {% set kstatus = kanban_status.get(wt.branch, '') %}
                                 {% if kstatus == 'running' %}
                                     <span class="status-badge status-active" style="font-size:0.6rem;">running</span>
@@ -105,7 +105,7 @@
                     <div style="font-size:0.85rem;padding:0.25rem 0;">
                         <div style="display:flex;justify-content:space-between;align-items:flex-start;">
                             <div>
-                                <span>🔀 <code>{{ b.name }}</code>
+                                <span>{{ icon("merge", size="sm") }} <code>{{ b.name }}</code>
                                 {% set kstatus = kanban_status.get(b.name, '') %}
                                 {% if kstatus == 'running' %}
                                     <span class="status-badge status-active" style="font-size:0.6rem;">running</span>
@@ -113,9 +113,9 @@
                                     <span class="status-badge status-blocked" style="font-size:0.6rem;">blocked</span>
                                 {% endif %}
                                 {% if b.pushed %}
-                                    <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
+                                    <span style="color:var(--success);font-size:0.75rem;">pushed {{ icon("check", size="sm") }}</span>
                                 {% else %}
-                                    <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
+                                    <span style="color:var(--warning);font-size:0.75rem;">local only {{ icon("warning", size="sm") }}</span>
                                 {% endif %}
                                 </span>
                                 {% if b.desc %}

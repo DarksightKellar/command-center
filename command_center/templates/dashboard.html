@@ -10,7 +10,7 @@
                 hx-target="#project-list"
                 hx-swap="innerHTML"
             >
-                ↻ Refresh
+                {{ icon("refresh", size="sm") }} Refresh
             </button>
             <button class="btn btn-primary toggle-btn"
                 type="button"
@@ -19,8 +19,11 @@
                 aria-controls="add-project-form"
                 aria-pressed="false"
                 onclick="toggleButtonState(this)">
-                <span class="toggle-indicator" aria-hidden="true">▸</span>
-                + New Project
+                <span class="toggle-indicator" aria-hidden="true">
+                    <span class="ti-collapsed">{{ icon("chevron-right", size="sm") }}</span>
+                    <span class="ti-expanded">{{ icon("chevron-down", size="sm") }}</span>
+                </span>
+                {{ icon("plus", size="sm") }} New Project
             </button>
         </div>
     </div>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-header">
-    <h2>📬 Inbox</h2>
+    <h2>{{ icon("inbox") }} Inbox</h2>
     <span class="inbox-count">{% if unread_count %}{{ unread_count }} unread{% else %}All clear{% endif %}</span>
 </div>
 
@@ -11,7 +11,7 @@
             <div class="card inbox-item {% if not msg.is_read %}unread{% endif %}">
                 <div>
                     <div class="from">
-                        🤖 {{ msg.agent_name or 'Agent' }}
+                        {{ icon("user", size="sm") }} {{ msg.agent_name or 'Agent' }}
                         <span class="from-project">in <a href="/projects/{{ msg.project_id }}">{{ project_name }}</a></span>
                     </div>
                     <div class="preview">{{ msg.content[:200] }}{% if msg.content|length > 200 %}...{% endif %}</div>
@@ -21,13 +21,13 @@
                     <a href="/projects/{{ msg.project_id }}" class="btn btn-primary" style="font-size: 0.8rem;">View</a>
                     <button class="btn" style="font-size: 0.8rem;"
                         hx-post="/messages/{{ msg.id }}/read"
-                        hx-swap="outerHTML">✓</button>
+                        hx-swap="outerHTML">{{ icon("check") }}</button>
                 </div>
             </div>
         {% endfor %}
     {% else %}
         <div class="empty-state">
-            <p>No unread messages. Everything is clear! 🎉</p>
+            <p>No unread messages. Everything is clear! {{ icon("star") }}</p>
         </div>
     {% endif %}
 </div>
