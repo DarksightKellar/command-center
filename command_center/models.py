@@ -19,6 +19,15 @@ class Project(BaseModel):
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 
+    def has_running_tasks(self) -> bool:
+        """Return True if the project's kanban board has at least one running task.
+
+        Delegates to the module-level function for the actual DB lookup.
+        """
+        # Late import to avoid circular dependency
+        from command_center.projects import has_running_tasks as _has_running
+        return _has_running(self.kanban_board_slug)
+
 
 class Worktree(BaseModel):
     """A git worktree within a project."""

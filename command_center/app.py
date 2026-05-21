@@ -1,5 +1,6 @@
 """FastAPI application factory."""
 
+import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,11 +11,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
-from command_center.config import TEMPLATES_DIR, STATIC_DIR
+from command_center.config import DB_PATH, TEMPLATES_DIR, STATIC_DIR
+from command_center.cron_sync import run_sync_detection_pass
 from command_center.db import Database
 from command_center.messages import MessageStore
 from command_center.models import Message, Project, Worktree
-from command_center.projects import ProjectStore, has_running_tasks
+from command_center.projects import ProjectStore, has_running_tasks, has_running_tasks_batch
 from command_center.worktrees import WorktreeStore
 
 # Overridable for tests
@@ -177,14 +179,43 @@ def _get_kanban_tasks(board_slug: str) -> list[dict]:
         return []
 
 
-def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
-    """Merge a branch into master and remove its linked worktree/branch."""
+def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> tuple[bool, str | None]:
+    """Merge a branch into master and remove its linked worktree/branch.
+
+    Returns (success, error_message). error_message is None on success.
+    """
     import subprocess
     from pathlib import Path
 
     repo_path = Path(local_path)
     if not (repo_path / ".git").exists():
-        return False
+        return False, f"No git repository found at {local_path}"
+
+    # Check the branch exists before attempting merge
+    branch_check = subprocess.run(
+        ["git", "rev-parse", "--verify", f"refs/heads/{branch}"],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=10,
+    )
+    if branch_check.returncode != 0:
+        detail = branch_check.stderr.strip() or "Unknown error"
+        return False, f"Branch '{branch}' check failed: {detail}"
+
+    # Check for uncommitted changes on master (dirty working tree)
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=10,
+    )
+    if status.stdout.strip():
+        return False, (
+            "Working tree is dirty — uncommitted changes exist on master. "
+            "Commit or stash them before merging."
+        )
 
     merge = subprocess.run(
         ["git", "merge", "--no-ff", branch],
@@ -194,7 +225,9 @@ def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
         timeout=20,
     )
     if merge.returncode != 0:
-        return False
+        # Capture stderr (and stdout) for the user — git puts the useful message there
+        detail = merge.stderr.strip() or merge.stdout.strip() or "Unknown error"
+        return False, f"Merge failed: {detail}"
 
     worktree_path: str | None = None
     wt_list = subprocess.run(
@@ -232,7 +265,27 @@ def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
         timeout=10,
         check=False,
     )
-    return True
+    return True, None
+
+
+async def _run_periodic_sync(db_path: Path, interval: int) -> None:
+    """Run repository sync detection on a periodic interval.
+
+    Catches all exceptions so a single failed pass does not stop the loop.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            lines = await run_sync_detection_pass(db_path, auto_pull=True)
+            if lines:
+                logger.info("Periodic sync pass completed: %s", "; ".join(lines))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Periodic sync pass failed")
 
 
 def create_app(db: Database) -> FastAPI:
@@ -256,7 +309,22 @@ def create_app(db: Database) -> FastAPI:
                     kanban_board_slug="command-center",
                 )
             )
+
+        # Periodic repository sync: auto-pull behind repos
+        import os
+        sync_interval = int(os.environ.get("SYNC_INTERVAL_SECONDS", "300"))
+        sync_task = asyncio.create_task(
+            _run_periodic_sync(DB_PATH, sync_interval)
+        )
+
         yield
+
+        # Shutdown: cancel periodic sync
+        sync_task.cancel()
+        try:
+            await sync_task
+        except asyncio.CancelledError:
+            pass
 
     app = FastAPI(title="Command Center", lifespan=lifespan)
 
@@ -331,6 +399,16 @@ def create_app(db: Database) -> FastAPI:
         if project is None:
             return HTMLResponse("Not found", status_code=404)
 
+        # Decode merge_error query param if present
+        merge_error: str | None = None
+        raw = request.query_params.get("merge_error", "")
+        if raw:
+            from urllib.parse import parse_qs
+            parsed = parse_qs(raw)
+            branch = parsed.get("b", [""])[0]
+            msg = parsed.get("e", ["Merge failed"])[0]
+            merge_error = f"Merge of <code>{branch}</code> failed: {msg}"
+
         db_worktrees = await wstore.list_by_project(project_id)
         messages = await mstore.list_by_project(project_id)
 
@@ -370,6 +448,7 @@ def create_app(db: Database) -> FastAPI:
             kanban_tasks=kanban_tasks,
             kanban_status=kanban_status,
             messages=threaded,
+            error=merge_error,
         )
 
     @app.post("/projects/{project_id}/edit")
@@ -443,8 +522,13 @@ def create_app(db: Database) -> FastAPI:
         if project is None:
             return HTMLResponse("Not found", status_code=404)
 
-        if not _merge_branch_and_cleanup_worktree(project.local_path, branch):
-            return HTMLResponse("Merge failed", status_code=400)
+        success, error = _merge_branch_and_cleanup_worktree(project.local_path, branch)
+        if not success:
+            from urllib.parse import urlencode, quote
+            params = urlencode({'b': branch, 'e': error})
+            return _redirect(
+                f"/projects/{project_id}?merge_error={quote(params, safe='')}"
+            )
 
         return _redirect(f"/projects/{project_id}")
 
@@ -544,6 +628,7 @@ def create_app(db: Database) -> FastAPI:
     async def api_projects():
         """Return all projects as JSON with has_running_tasks flag."""
         projects = await pstore.list_all()
+        running_map = has_running_tasks_batch(projects)
         result = []
         for p in projects:
             result.append({
@@ -556,7 +641,7 @@ def create_app(db: Database) -> FastAPI:
                 "kanban_board_slug": p.kanban_board_slug,
                 "created_at": p.created_at,
                 "updated_at": p.updated_at,
-                "has_running_tasks": has_running_tasks(p.kanban_board_slug),
+                "has_running_tasks": running_map.get(p.kanban_board_slug, False),
             })
         return {"projects": result}
 

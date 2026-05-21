@@ -17,6 +17,12 @@
         </div>
     </nav>
     <main>
+        {% if request.query_params.get("merge_error") or error %}
+        <div class="flash-error" role="alert">
+            <span class="flash-icon">⚠</span>
+            <span>{{ error | safe }}</span>
+        </div>
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
     <script>

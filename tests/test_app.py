@@ -404,6 +404,71 @@ async def test_merge_branch_route_merges_and_cleans_up_worktree(client_with_git_
     assert "needs merge" not in detail.text
 
 
+@pytest.mark.asyncio
+async def test_merge_nonexistent_branch_shows_error(client_with_git_repo):
+    """Merging a branch that doesn't exist redirects with an error message."""
+    merge_resp = await client_with_git_repo.post(
+        "/projects/1/branches/nope/merge", follow_redirects=False
+    )
+    # Should redirect (303) back to project page with error
+    assert merge_resp.status_code == 303
+    location = merge_resp.headers["location"]
+    assert "merge_error=" in location
+
+    # Following redirect shows error banner on project page
+    detail = await client_with_git_repo.get(location)
+    assert detail.status_code == 200
+    assert "nope" in detail.text
+    assert "flash-error" in detail.text
+    assert "check failed" in detail.text.lower()
+
+
+@pytest.mark.asyncio
+async def test_merge_dirty_working_tree_shows_error(client_with_git_repo):
+    """Merging with uncommitted changes on master shows a dirty-tree error."""
+    # Create a second feature branch after the first merge test,
+    # dirty master, then attempt merge
+
+    # Create feature/two
+    # Find the repo path from the existing project
+    detail = await client_with_git_repo.get("/projects/1")
+    import re
+    match = re.search(r'<code>([^<]+)</code>', detail.text)
+    assert match is not None, "Could not determine repo path from project page"
+    repo_path = Path(match.group(1))
+
+    # Create a clean second branch
+    feature2_wt = repo_path.parent / "feature-wt2"
+    subprocess.run(
+        ["git", "worktree", "add", "-b", "feature/two", str(feature2_wt), "master"],
+        cwd=repo_path, check=True,
+    )
+    (feature2_wt / "two.txt").write_text("two\n", encoding="utf-8")
+    subprocess.run(["git", "add", "two.txt"], cwd=feature2_wt, check=True)
+    subprocess.run(["git", "commit", "-m", "feature two"], cwd=feature2_wt, check=True)
+
+    # Dirty master
+    (repo_path / "README.md").write_text("modified\n", encoding="utf-8")
+
+    # Try to merge — should fail with dirty tree error
+    merge_resp = await client_with_git_repo.post(
+        "/projects/1/branches/feature/two/merge", follow_redirects=False
+    )
+    assert merge_resp.status_code == 303
+    location = merge_resp.headers["location"]
+    assert "merge_error=" in location
+
+    detail = await client_with_git_repo.get(location)
+    assert detail.status_code == 200
+    assert "dirty" in detail.text.lower()
+    assert "flash-error" in detail.text
+
+    # Cleanup
+    subprocess.run(["git", "checkout", "--", "README.md"], cwd=repo_path, check=True)
+    subprocess.run(["git", "worktree", "remove", str(feature2_wt), "--force"], cwd=repo_path, check=True)
+    subprocess.run(["git", "branch", "-D", "feature/two"], cwd=repo_path, check=True)
+
+
 # ── Interrupt Worktree API ────────────────────────────────────────────────────
 
 
