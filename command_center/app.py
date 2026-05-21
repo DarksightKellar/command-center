@@ -14,7 +14,7 @@ from command_center.config import TEMPLATES_DIR, STATIC_DIR
 from command_center.db import Database
 from command_center.messages import MessageStore
 from command_center.models import Message, Project, Worktree
-from command_center.projects import ProjectStore, has_running_tasks
+from command_center.projects import ProjectStore, has_running_tasks, has_running_tasks_batch
 from command_center.worktrees import WorktreeStore
 
 # Overridable for tests
@@ -544,6 +544,7 @@ def create_app(db: Database) -> FastAPI:
     async def api_projects():
         """Return all projects as JSON with has_running_tasks flag."""
         projects = await pstore.list_all()
+        running_map = has_running_tasks_batch(projects)
         result = []
         for p in projects:
             result.append({
@@ -556,7 +557,7 @@ def create_app(db: Database) -> FastAPI:
                 "kanban_board_slug": p.kanban_board_slug,
                 "created_at": p.created_at,
                 "updated_at": p.updated_at,
-                "has_running_tasks": has_running_tasks(p.kanban_board_slug),
+                "has_running_tasks": running_map.get(p.kanban_board_slug, False),
             })
         return {"projects": result}
 

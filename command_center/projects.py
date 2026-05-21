@@ -11,27 +11,53 @@ from command_center.models import Project
 _KANBAN_HOME: Path = Path.home() / ".hermes" / "kanban"
 
 
+def _board_db_path(kanban_board_slug: str | None) -> Path | None:
+    """Return the kanban.db path for a board slug, or None if absent."""
+    if not kanban_board_slug:
+        return None
+    db_path = _KANBAN_HOME / "boards" / kanban_board_slug / "kanban.db"
+    return db_path if db_path.exists() else None
+
+
 def has_running_tasks(kanban_board_slug: str | None) -> bool:
     """Return True if the kanban board has at least one task in 'running' status.
 
+    Uses an EXISTS subquery so the DB engine short-circuits on the first match.
     Returns False when slug is None, board doesn't exist, or no running tasks.
     """
-    if not kanban_board_slug:
-        return False
-
-    db_path = _KANBAN_HOME / "boards" / kanban_board_slug / "kanban.db"
-    if not db_path.exists():
+    db_path = _board_db_path(kanban_board_slug)
+    if db_path is None:
         return False
 
     try:
         conn = sqlite3.connect(str(db_path))
         row = conn.execute(
-            "SELECT COUNT(*) FROM tasks WHERE status = 'running'"
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE status = 'running' LIMIT 1)"
         ).fetchone()
         conn.close()
-        return row is not None and row[0] > 0
+        return row is not None and bool(row[0])
     except Exception:
         return False
+
+
+def has_running_tasks_batch(
+    projects: "Sequence[Project]",
+) -> dict[str | None, bool]:
+    """Return a dict mapping each project's kanban_board_slug → has_running flag.
+
+    Queries each unique board at most once, avoiding the N+1 connection problem
+    when called on collections.  Slugs that are None or whose board file doesn't
+    exist map to False.
+    """
+    from command_center.models import Project  # noqa: F811
+
+    slugs: set[str | None] = {p.kanban_board_slug for p in projects}
+    result: dict[str | None, bool] = {}
+
+    for slug in slugs:
+        result[slug] = has_running_tasks(slug)
+
+    return result
 
 
 class ProjectStore:

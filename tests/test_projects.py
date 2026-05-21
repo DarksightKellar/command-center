@@ -242,3 +242,111 @@ def test_has_running_tasks_only_done_and_archived(tmp_path):
         assert has_running_tasks("test-board") is False
     finally:
         mod._KANBAN_HOME = orig
+
+
+# ── Project.has_running_tasks() model method ─────────────────────────────
+
+
+def test_project_has_running_tasks_method_true(tmp_path):
+    """Project.has_running_tasks() returns True when board has running tasks."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    _make_kanban_db(board_dir / "kanban.db", [
+        {"id": "t_1", "title": "running task", "status": "running"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        p = Project(name="test", local_path="/tmp", kanban_board_slug="test-board")
+        assert p.has_running_tasks() is True
+    finally:
+        mod._KANBAN_HOME = orig
+
+
+def test_project_has_running_tasks_method_false(tmp_path):
+    """Project.has_running_tasks() returns False when board has no running tasks."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    _make_kanban_db(board_dir / "kanban.db", [
+        {"id": "t_1", "title": "done task", "status": "done"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        p = Project(name="test", local_path="/tmp", kanban_board_slug="test-board")
+        assert p.has_running_tasks() is False
+    finally:
+        mod._KANBAN_HOME = orig
+
+
+def test_project_has_running_tasks_method_no_board(tmp_path):
+    """Project.has_running_tasks() returns False when kanban_board_slug is None."""
+    p = Project(name="test", local_path="/tmp", kanban_board_slug=None)
+    assert p.has_running_tasks() is False
+
+
+# ── has_running_tasks_batch ──────────────────────────────────────────────
+
+from command_center.projects import has_running_tasks_batch
+
+
+def test_has_running_tasks_batch_single_board(tmp_path):
+    """Batch returns correct mapping for projects sharing one board."""
+    board_dir = tmp_path / "boards" / "test-board"
+    board_dir.mkdir(parents=True)
+    _make_kanban_db(board_dir / "kanban.db", [
+        {"id": "t_1", "title": "running", "status": "running"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        p1 = Project(name="a", local_path="/tmp", kanban_board_slug="test-board")
+        p2 = Project(name="b", local_path="/tmp", kanban_board_slug="test-board")
+        result = has_running_tasks_batch([p1, p2])
+        assert result == {"test-board": True}
+    finally:
+        mod._KANBAN_HOME = orig
+
+
+def test_has_running_tasks_batch_mixed_boards(tmp_path):
+    """Batch returns correct mapping for projects on different boards."""
+    board_a = tmp_path / "boards" / "board-a"
+    board_b = tmp_path / "boards" / "board-b"
+    board_a.mkdir(parents=True)
+    board_b.mkdir(parents=True)
+    _make_kanban_db(board_a / "kanban.db", [
+        {"id": "t_1", "title": "running", "status": "running"},
+    ])
+    _make_kanban_db(board_b / "kanban.db", [
+        {"id": "t_2", "title": "done", "status": "done"},
+    ])
+
+    import command_center.projects as mod
+    orig = mod._KANBAN_HOME
+    mod._KANBAN_HOME = tmp_path
+    try:
+        p_a = Project(name="a", local_path="/tmp", kanban_board_slug="board-a")
+        p_b = Project(name="b", local_path="/tmp", kanban_board_slug="board-b")
+        result = has_running_tasks_batch([p_a, p_b])
+        assert result == {"board-a": True, "board-b": False}
+    finally:
+        mod._KANBAN_HOME = orig
+
+
+def test_has_running_tasks_batch_includes_none_slug(tmp_path):
+    """Batch handles projects with None board slug."""
+    p = Project(name="no-board", local_path="/tmp", kanban_board_slug=None)
+    result = has_running_tasks_batch([p])
+    assert result == {None: False}
+
+
+def test_has_running_tasks_batch_empty_list(tmp_path):
+    """Batch returns empty dict for empty project list."""
+    result = has_running_tasks_batch([])
+    assert result == {}
