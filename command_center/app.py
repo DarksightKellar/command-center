@@ -361,9 +361,12 @@ def create_app(db: Database) -> FastAPI:
     async def dashboard(request: Request):
         projects = await pstore.list_visible()
         unread_count = len(await mstore.list_unread())
+        running_map = has_running_tasks_batch(projects)
+        running_projects = {p.id: running_map.get(p.kanban_board_slug, False) for p in projects}
         return _render(
             "dashboard.html", env, request,
             projects=projects, unread_count=unread_count,
+            running_projects=running_projects,
         )
 
     # ── Projects ─────────────────────────────────────────────────────────
@@ -371,7 +374,12 @@ def create_app(db: Database) -> FastAPI:
     @app.get("/projects/partial/list")
     async def project_list_partial(request: Request):
         projects = await pstore.list_visible()
-        return _render("partials/project_list.html", env, request, projects=projects)
+        running_map = has_running_tasks_batch(projects)
+        running_projects = {p.id: running_map.get(p.kanban_board_slug, False) for p in projects}
+        return _render(
+            "partials/project_list.html", env, request,
+            projects=projects, running_projects=running_projects,
+        )
 
     @app.post("/projects")
     async def create_project(
