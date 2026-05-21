@@ -283,6 +283,29 @@ main {
     color: var(--text-muted);
 }
 
+/* Flash messages */
+.flash-error {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    background: rgba(248, 81, 73, 0.12);
+    border: 1px solid rgba(248, 81, 73, 0.3);
+    border-radius: 6px;
+    color: var(--danger);
+    font-size: 0.9rem;
+}
+
+.flash-error code {
+    background: rgba(248, 81, 73, 0.1);
+    padding: 0.1rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.85rem;
+}
+
+.flash-icon { font-size: 1.15rem; flex-shrink: 0; }
+
 /* Messages */
 .message-thread {
     margin-bottom: 1rem;

@@ -179,14 +179,43 @@ def _get_kanban_tasks(board_slug: str) -> list[dict]:
         return []
 
 
-def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
-    """Merge a branch into master and remove its linked worktree/branch."""
+def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> tuple[bool, str | None]:
+    """Merge a branch into master and remove its linked worktree/branch.
+
+    Returns (success, error_message). error_message is None on success.
+    """
     import subprocess
     from pathlib import Path
 
     repo_path = Path(local_path)
     if not (repo_path / ".git").exists():
-        return False
+        return False, f"No git repository found at {local_path}"
+
+    # Check the branch exists before attempting merge
+    branch_check = subprocess.run(
+        ["git", "rev-parse", "--verify", f"refs/heads/{branch}"],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=10,
+    )
+    if branch_check.returncode != 0:
+        detail = branch_check.stderr.strip() or "Unknown error"
+        return False, f"Branch '{branch}' check failed: {detail}"
+
+    # Check for uncommitted changes on master (dirty working tree)
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        cwd=str(repo_path),
+        timeout=10,
+    )
+    if status.stdout.strip():
+        return False, (
+            "Working tree is dirty — uncommitted changes exist on master. "
+            "Commit or stash them before merging."
+        )
 
     merge = subprocess.run(
         ["git", "merge", "--no-ff", branch],
@@ -196,7 +225,9 @@ def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
         timeout=20,
     )
     if merge.returncode != 0:
-        return False
+        # Capture stderr (and stdout) for the user — git puts the useful message there
+        detail = merge.stderr.strip() or merge.stdout.strip() or "Unknown error"
+        return False, f"Merge failed: {detail}"
 
     worktree_path: str | None = None
     wt_list = subprocess.run(
@@ -368,6 +399,16 @@ def create_app(db: Database) -> FastAPI:
         if project is None:
             return HTMLResponse("Not found", status_code=404)
 
+        # Decode merge_error query param if present
+        merge_error: str | None = None
+        raw = request.query_params.get("merge_error", "")
+        if raw:
+            from urllib.parse import parse_qs
+            parsed = parse_qs(raw)
+            branch = parsed.get("b", [""])[0]
+            msg = parsed.get("e", ["Merge failed"])[0]
+            merge_error = f"Merge of <code>{branch}</code> failed: {msg}"
+
         db_worktrees = await wstore.list_by_project(project_id)
         messages = await mstore.list_by_project(project_id)
 
@@ -407,6 +448,7 @@ def create_app(db: Database) -> FastAPI:
             kanban_tasks=kanban_tasks,
             kanban_status=kanban_status,
             messages=threaded,
+            error=merge_error,
         )
 
     @app.post("/projects/{project_id}/edit")
@@ -480,8 +522,13 @@ def create_app(db: Database) -> FastAPI:
         if project is None:
             return HTMLResponse("Not found", status_code=404)
 
-        if not _merge_branch_and_cleanup_worktree(project.local_path, branch):
-            return HTMLResponse("Merge failed", status_code=400)
+        success, error = _merge_branch_and_cleanup_worktree(project.local_path, branch)
+        if not success:
+            from urllib.parse import urlencode, quote
+            params = urlencode({'b': branch, 'e': error})
+            return _redirect(
+                f"/projects/{project_id}?merge_error={quote(params, safe='')}"
+            )
 
         return _redirect(f"/projects/{project_id}")
 
