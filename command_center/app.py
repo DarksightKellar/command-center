@@ -1,5 +1,6 @@
 """FastAPI application factory."""
 
+import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,7 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
-from command_center.config import TEMPLATES_DIR, STATIC_DIR
+from command_center.config import DB_PATH, TEMPLATES_DIR, STATIC_DIR
+from command_center.cron_sync import run_sync_detection_pass
 from command_center.db import Database
 from command_center.messages import MessageStore
 from command_center.models import Message, Project, Worktree
@@ -232,7 +234,27 @@ def _merge_branch_and_cleanup_worktree(local_path: str, branch: str) -> bool:
         timeout=10,
         check=False,
     )
-    return True
+    return True, None
+
+
+async def _run_periodic_sync(db_path: Path, interval: int) -> None:
+    """Run repository sync detection on a periodic interval.
+
+    Catches all exceptions so a single failed pass does not stop the loop.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            lines = await run_sync_detection_pass(db_path, auto_pull=True)
+            if lines:
+                logger.info("Periodic sync pass completed: %s", "; ".join(lines))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Periodic sync pass failed")
 
 
 def create_app(db: Database) -> FastAPI:
@@ -256,7 +278,22 @@ def create_app(db: Database) -> FastAPI:
                     kanban_board_slug="command-center",
                 )
             )
+
+        # Periodic repository sync: auto-pull behind repos
+        import os
+        sync_interval = int(os.environ.get("SYNC_INTERVAL_SECONDS", "300"))
+        sync_task = asyncio.create_task(
+            _run_periodic_sync(DB_PATH, sync_interval)
+        )
+
         yield
+
+        # Shutdown: cancel periodic sync
+        sync_task.cancel()
+        try:
+            await sync_task
+        except asyncio.CancelledError:
+            pass
 
     app = FastAPI(title="Command Center", lifespan=lifespan)
 

@@ -46,17 +46,31 @@ def _git_pull_auto(repo_path: str) -> tuple[str, bool]:
         logger.info("Auto-pull (fast-forward) succeeded for %s", repo_path)
         return "AUTO_PULL", True
 
-    # --ff-only failed; try a regular pull
+    # --ff-only failed; try a regular pull respecting the user's git config
     pull = subprocess.run(
-        ["git", "-c", "pull.rebase=false", "pull", "--no-edit"],
+        ["git", "pull", "--no-edit"],
         cwd=repo_path,
         capture_output=True,
         text=True,
         timeout=30,
     )
     if pull.returncode == 0:
-        logger.info("Auto-pull (merge) succeeded for %s", repo_path)
+        logger.info("Auto-pull (merge/rebase per config) succeeded for %s", repo_path)
         return "AUTO_PULL", True
+
+    # If git refuses because pull.rebase is not configured, fall back to merge
+    combined = pull.stdout + pull.stderr
+    if "specify how to reconcile" in combined:
+        pull = subprocess.run(
+            ["git", "-c", "pull.rebase=false", "pull", "--no-edit"],
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if pull.returncode == 0:
+            logger.info("Auto-pull (merge fallback) succeeded for %s", repo_path)
+            return "AUTO_PULL", True
 
     # Check if it's a merge conflict
     combined = pull.stdout + pull.stderr
