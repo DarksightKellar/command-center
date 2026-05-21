@@ -451,3 +451,29 @@ main {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.5; transform: scale(1.3); }
 }
+
+/* Error page */
+.error-page {
+    text-align: center;
+    padding: 3rem 0;
+}
+
+.error-code {
+    font-size: 4rem;
+    font-weight: 700;
+    color: var(--danger);
+    line-height: 1;
+    margin-bottom: 0.75rem;
+}
+
+.error-page h2 {
+    font-size: 1.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.error-detail {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    max-width: 500px;
+    margin: 0 auto;
+}
