@@ -39,8 +39,8 @@ def has_running_tasks(kanban_board_slug: str | None) -> bool:
         ).fetchone()
         conn.close()
         return row is not None and bool(row[0])
-    except Exception:
-        logger.warning("Failed to query running tasks for board %s:", kanban_board_slug, exc_info=True)
+    except (sqlite3.Error, OSError) as e:
+        logger.warning("Failed to query running tasks for board %s: %s", kanban_board_slug, e)
         return False
 
 

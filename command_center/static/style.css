@@ -509,3 +509,187 @@ main {
     max-width: 500px;
     margin: 0 auto;
 }
+
+/* ── Utility Classes ────────────────────────────────────────── */
+
+/* Spacing */
+.mt-0 { margin-top: 0; }
+.mt-1 { margin-top: 0.25rem; }
+.mt-2 { margin-top: 0.5rem; }
+.mt-3 { margin-top: 0.75rem; }
+.mt-4 { margin-top: 1rem; }
+.mb-0 { margin-bottom: 0; }
+.mb-1 { margin-bottom: 0.25rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.mb-3 { margin-bottom: 1rem; }
+.mb-4 { margin-bottom: 1.5rem; }
+.mb-5 { margin-bottom: 2rem; }
+
+/* Layout */
+.flex { display: flex; }
+.flex-col { display: flex; flex-direction: column; }
+.flex-between { display: flex; justify-content: space-between; align-items: center; }
+.flex-between-start { display: flex; justify-content: space-between; align-items: flex-start; }
+.flex-start { display: flex; justify-content: flex-start; align-items: center; }
+.gap-0 { gap: 0; }
+.gap-1 { gap: 0.25rem; }
+.gap-2 { gap: 0.5rem; }
+.gap-3 { gap: 0.75rem; }
+.gap-4 { gap: 1rem; }
+.wrap { flex-wrap: wrap; }
+.col-span-full { grid-column: 1 / -1; }
+
+/* Text */
+.text-muted { color: var(--text-muted); }
+.text-muted-sm { color: var(--text-muted); font-size: 0.75rem; }
+.text-sm { font-size: 0.85rem; }
+.text-xs { font-size: 0.7rem; }
+.font-bold { font-weight: 600; }
+.nowrap { white-space: nowrap; }
+
+/* Forms */
+.form-select, .form-input {
+    width: 100%;
+    padding: 0.5rem;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+}
+
+.form-select:focus, .form-input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+}
+
+.inline-form { display: inline; }
+
+/* Cards */
+.card-title {
+    font-size: 1rem;
+    margin: 0 0 0.5rem;
+}
+
+.card-lg { margin-bottom: 1.5rem; }
+
+/* Badges */
+.badge-sm {
+    font-size: 0.6rem;
+    padding: 0.1rem 0.35rem;
+}
+
+.badge-xs {
+    font-size: 0.75rem;
+}
+
+.badge-warning {
+    background: rgba(210, 153, 29, 0.15);
+    color: var(--warning);
+}
+
+/* Buttons */
+.btn-xs {
+    font-size: 0.7rem;
+    padding: 0.15rem 0.4rem;
+}
+
+.btn-xs-danger {
+    font-size: 0.7rem;
+    color: var(--danger);
+    text-decoration: none;
+    padding: 0.15rem 0.4rem;
+}
+
+.btn-group {
+    display: flex;
+    gap: 0.5rem;
+}
+
+/* Messages */
+.message-thread-accent {
+    margin-bottom: 1rem;
+    border-left: 3px solid var(--accent);
+}
+
+.message-thread-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+}
+
+.message-actions {
+    margin-top: 0.5rem;
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.message-reply {
+    margin-left: 1.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.message-last {
+    margin-left: 0;
+    margin-bottom: 0;
+}
+
+/* Worktrees */
+.task-item {
+    font-size: 0.85rem;
+    padding: 0.3rem 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+/* Project */
+.project-desc-muted {
+    margin-bottom: 1.5rem;
+    color: var(--text-muted);
+}
+
+/* Meta text */
+.meta-text {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 0.25rem;
+}
+
+/* Branch status */
+.branch-item {
+    font-size: 0.85rem;
+    padding: 0.25rem 0;
+}
+
+.branch-item-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+}
+
+.branch-item-inline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* Pending / Progress sections */
+.pending-section, .progress-section {
+    margin-bottom: 0.75rem;
+}
+
+.pending-section-title, .progress-section-title {
+    font-size: 0.85rem;
+}
+
+/* Misc */
+.inline { display: inline; }
+.back-btn { margin-top: 1.5rem; display: inline-block; }

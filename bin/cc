@@ -102,20 +102,16 @@ def cmd_read(msg_id: str) -> None:
 
 
 def cmd_post(project_name: str, text: str, agent: str = "") -> None:
-    """Post a new message to a project (by name lookup)."""
-    try:
-        html_url = f"{CC_URL.rstrip('/')}/"
-        with urllib.request.urlopen(html_url, timeout=10) as resp:
-            html = resp.read().decode()
-        import re
-        pattern = rf'<a href="/projects/(\d+)">{re.escape(project_name)}</a>'
-        m = re.search(pattern, html, re.IGNORECASE)
-        if not m:
-            print(f"Project '{project_name}' not found on dashboard")
-            return
-        project_id = m.group(1)
-    except Exception as e:
-        print(f"Error finding project: {e}")
+    """Post a new message to a project (by name lookup via JSON API)."""
+    data = _api_get("/api/projects")
+    projects = data.get("projects", [])
+    project_id = None
+    for p in projects:
+        if p.get("name") == project_name:
+            project_id = p.get("id")
+            break
+    if project_id is None:
+        print(f"Project '{project_name}' not found")
         return
 
     result = _api_post_form(f"/projects/{project_id}/messages", {

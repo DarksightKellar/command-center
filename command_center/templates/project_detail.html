@@ -10,10 +10,10 @@
 </div>
 
 {% if project.description %}
-    <p class="project-desc" style="margin-bottom: 1.5rem; color: var(--text-muted);">{{ project.description }}</p>
+    <p class="project-desc project-desc-muted">{{ project.description }}</p>
 {% endif %}
 
-<div class="project-meta card" style="margin-bottom: 2rem;">
+<div class="project-meta card" class="mb-5">
     <div><strong>Local Path:</strong> <code>{{ project.local_path }}</code></div>
     {% if project.repo_url %}
         <div><strong>Repository:</strong> <a href="{{ project.repo_url }}" target="_blank">{{ project.repo_url }}</a></div>
@@ -23,11 +23,11 @@
         {% if project.kanban_board_slug %}
             <span class="status-badge status-active">{{ project.kanban_board_slug }}</span>
         {% else %}
-            <span style="color:var(--text-muted);">none set</span>
+            <span class="text-muted">none set</span>
         {% endif %}
     </div>
     <div><strong>Added:</strong> {{ project.created_at }}</div>
-    <button class="btn toggle-btn" style="margin-top: 0.5rem;"
+    <button class="btn toggle-btn" class="mt-2"
         type="button"
         role="button"
         data-toggle-target="edit-board-form"
@@ -36,16 +36,16 @@
         onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">▸</span> ✏️ Edit Metadata</button>
 </div>
 
-<div id="edit-board-form" class="card hidden toggle-target" style="margin-bottom: 1rem;">
+<div id="edit-board-form" class="card hidden toggle-target" class="mb-3">
     <form method="POST" action="/projects/{{ project.id }}/edit">
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <div class="form-grid">
             <div class="form-group">
                 <label>Name</label>
                 <input type="text" name="name" required value="{{ project.name }}">
             </div>
             <div class="form-group">
                 <label>Status</label>
-                <select name="status" style="width:100%;padding:0.5rem;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+                <select name="status" class="form-select">
                     <option value="active" {% if project.status == 'active' %}selected{% endif %}>active</option>
                     <option value="archived" {% if project.status == 'archived' %}selected{% endif %}>archived</option>
                     <option value="blocked" {% if project.status == 'blocked' %}selected{% endif %}>blocked</option>
@@ -59,7 +59,7 @@
                 <label>Local Path</label>
                 <input type="text" name="local_path" required value="{{ project.local_path }}">
             </div>
-            <div class="form-group" style="grid-column: 1/-1;">
+            <div class="form-group" class="col-span-full">
                 <label>Description</label>
                 <input type="text" name="description" value="{{ project.description or '' }}">
             </div>
@@ -69,7 +69,7 @@
                     placeholder="e.g. command-center">
             </div>
         </div>
-        <button type="submit" class="btn btn-primary" style="margin-top:0.5rem;">Save Changes</button>
+        <button type="submit" class="btn btn-primary" class="mt-2">Save Changes</button>
     </form>
 </div>
 
@@ -77,15 +77,15 @@
 
 <!-- Kanban Tasks -->
 {% if project.kanban_board_slug and kanban_tasks is defined and kanban_tasks %}
-    <div class="card" style="margin-bottom: 1.5rem;">
-        <h3 style="font-size: 1rem; margin: 0 0 0.5rem;">📋 Kanban Tasks</h3>
+    <div class="card" class="mb-4">
+        <h3 class="card-title">📋 Kanban Tasks</h3>
         {% for t in kanban_tasks %}
-            <div style="font-size:0.85rem;padding:0.3rem 0;display:flex;justify-content:space-between;align-items:center;">
+            <div class="task-item">
                 <div>
-                    <span style="font-weight:600;">{{ t.title[:100] }}{% if t.title|length > 100 %}…{% endif %}</span>
-                    <div style="font-size:0.75rem;color:var(--text-muted);">
+                    <span class="font-bold">{{ t.title[:100] }}{% if t.title|length > 100 %}…{% endif %}</span>
+                    <div class="text-muted-sm">
                         {{ t.assignee or 'unassigned' }} ·
-                        <span class="status-badge status-{{ 'active' if t.status in ('ready','running') else 'blocked' }}" style="font-size:0.65rem;">{{ t.status }}</span>
+                        <span class="status-badge status-{{ 'active' if t.status in ('ready','running') else 'blocked' }}" class="badge-sm">{{ t.status }}</span>
                     </div>
                 </div>
             </div>
@@ -108,7 +108,7 @@
     </button>
 </div>
 
-<div id="add-worktree-form" class="card hidden toggle-target" style="margin-bottom: 1rem;">
+<div id="add-worktree-form" class="card hidden toggle-target" class="mb-3">
     <form method="POST" action="/projects/{{ project.id }}/worktrees">
         <div class="form-group">
             <label>Name</label>
@@ -140,17 +140,17 @@
                         <code>{{ wt.branch }}</code>
                         {% set kstatus = kanban_status.get(wt.branch, '') %}
                         {% if kstatus == 'running' %}
-                            <span class="status-badge status-active" style="font-size:0.6rem;">running</span>
+                            <span class="status-badge status-active" class="badge-sm">running</span>
                         {% elif kstatus == 'blocked' %}
-                            <span class="status-badge status-blocked" style="font-size:0.6rem;">blocked</span>
+                            <span class="status-badge status-blocked" class="badge-sm">blocked</span>
                         {% elif kstatus in ('todo','ready') %}
-                            <span class="status-badge" style="font-size:0.6rem;background:rgba(210,153,29,0.15);color:var(--warning);">{{ kstatus }}</span>
+                            <span class="status-badge" class="badge-sm badge-warning">{{ kstatus }}</span>
                         {% endif %}
                     </h4>
                     <div class="meta">
                         <div>📁 {{ wt.path }}</div>
                         {% if wt.desc %}
-                            <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.25rem;">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
+                            <div class="meta-text">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
                         {% endif %}
                     </div>
                 </div>
@@ -165,19 +165,19 @@
                         <div>🌿 {{ wt.branch }}</div>
                         {% if wt.purpose %}<div>📝 {{ wt.purpose }}</div>{% endif %}
                         {% if wt.agent_name %}<div>🤖 {{ wt.agent_name }}</div>{% endif %}
-                        <div style="margin-top: 0.25rem;">
+                        <div class="mt-1">
                             <span class="status-badge status-{{ wt.status }}">{{ wt.status }}</span>
                         </div>
                     </div>
                 </div>
                 <form method="POST" action="/projects/{{ project.id }}/worktrees/{{ wt.id }}/delete"
                       onsubmit="return confirm('Delete worktree {{ wt.name }}?')">
-                    <button class="btn btn-danger" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">✕</button>
+                    <button class="btn btn-danger btn-sm">✕</button>
                 </form>
             </div>
         {% endfor %}
     {% else %}
-        <div class="empty-state" style="grid-column: 1/-1;">
+        <div class="empty-state col-span-full">
             <p>No active worktrees.</p>
         </div>
     {% endif %}
@@ -198,11 +198,11 @@
     </button>
 </div>
 
-<div id="new-message-form" class="card hidden toggle-target" style="margin-bottom: 1rem;">
+<div id="new-message-form" class="card hidden toggle-target" class="mb-3">
     <form method="POST" action="/projects/{{ project.id }}/messages">
         <div class="form-group">
             <label>From</label>
-            <select name="sender_type" required style="width:100%;padding:0.5rem;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+            <select name="sender_type" required class="form-select">
                 <option value="user">You (User)</option>
                 <option value="agent">Agent</option>
             </select>
@@ -222,23 +222,23 @@
 <div class="messages-section">
     {% if messages %}
         {% for thread in messages %}
-            <div class="card message-thread" style="margin-bottom: 1rem; border-left: 3px solid var(--accent);">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-                    <span style="font-size: 0.75rem; color: var(--text-muted);">Thread #{{ thread[0].id }} · {{ thread|length }} message{{ 's' if thread|length != 1 }}</span>
-                    <div style="display: flex; gap: 0.25rem;">
+            <div class="card message-thread message-thread-accent">
+                <div class="message-thread-header">
+                    <span class="text-muted-sm">Thread #{{ thread[0].id }} · {{ thread|length }} message{{ 's' if thread|length != 1 }}</span>
+                    <div class="flex gap-1">
                         {% for msg in thread %}
                             {% if msg.sender_type == 'agent' and not msg.is_read %}
-                                <button class="btn" style="font-size:0.7rem;padding:0.15rem 0.4rem;"
+                                <button class="btn btn-xs"
                                     hx-post="/messages/{{ msg.id }}/read" hx-swap="outerHTML">✓</button>
                         {% endif %}
                         {% endfor %}
                         <a href="/projects/{{ project.id }}/messages" 
-                           style="font-size:0.7rem;color:var(--danger);text-decoration:none;padding:0.15rem 0.4rem;"
-                           onclick="event.preventDefault(); this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete><button class=btn style=font-size:0.7rem;padding:0.15rem 0.4rem;color:var(--danger)>confirm</button></form>'">🗑</a>
+                           class="btn-xs-danger"
+                           onclick="event.preventDefault(); this.parentElement.innerHTML='<form method=POST action=/messages/{{ thread[0].id }}/delete class=inline-form><button class=\'btn btn-xs btn-danger\'>confirm</button></form>'">🗑</a>
                     </div>
                 </div>
                 {% for msg in thread %}
-                    <div class="message message-{{ msg.sender_type }}" style="margin-left: {{ '1.5rem' if not loop.first else '0' }}; margin-bottom: {{ '0.25rem' if not loop.last else '0' }};">
+                    <div class="message message-{{ msg.sender_type }}" class="{% if not loop.first %}message-reply{% else %}message-last{% endif %} {% if not loop.last %}message-reply{% endif %}">
                         <div class="message-header">
                             <span class="message-sender">
                                 {% if msg.sender_type == 'agent' and msg.agent_name %}
@@ -249,14 +249,14 @@
                                     🤖 Agent
                                 {% endif %}
                                 {% if not loop.first %}
-                                    <span style="font-size:0.7rem;color:var(--text-muted);">↳ reply</span>
+                                    <span class="text-muted-sm">↳ reply</span>
                                 {% endif %}
                             </span>
                             <span class="message-time">{{ msg.created_at }}</span>
                         </div>
                         <div class="message-body">{{ msg.content }}</div>
                         {% if loop.last and msg.sender_type == 'agent' and not msg.is_read %}
-                            <div style="margin-top: 0.5rem; display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <div class="message-actions">
                                 <button class="btn"
                                     hx-post="/messages/{{ msg.id }}/read"
                                     hx-swap="outerHTML">Mark Read</button>
@@ -267,16 +267,16 @@
                                     aria-controls="reply-form-{{ msg.id }}"
                                     aria-pressed="false"
                                     onclick="toggleButtonState(this)"><span class="toggle-indicator" aria-hidden="true">▸</span> Reply</button>
-                                <form method="POST" action="/messages/{{ msg.id }}/delete" style="display:inline;"
+                                <form method="POST" action="/messages/{{ msg.id }}/delete" class="inline-form"
                                     onsubmit="return confirm('Delete this message?')">
-                                    <button class="btn" style="color:var(--danger);">Delete</button>
+                                    <button class="btn" class="btn-danger">Delete</button>
                                 </form>
                             </div>
-                            <div id="reply-form-{{ msg.id }}" class="hidden toggle-target" style="margin-top: 0.5rem;">
+                            <div id="reply-form-{{ msg.id }}" class="hidden toggle-target" class="mt-2">
                                 <form method="POST" action="/messages/{{ msg.id }}/reply">
                                     <input type="hidden" name="sender_type" value="user">
                                     <textarea name="content" rows="2" required placeholder="Your reply..."
-                                        style="width:100%;padding:0.5rem;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);margin-bottom:0.5rem;"></textarea>
+                                        class="form-input"></textarea>
                                     <button type="submit" class="btn btn-primary">Send Reply</button>
                                 </form>
                             </div>

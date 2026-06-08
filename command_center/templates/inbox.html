@@ -15,11 +15,11 @@
                         <span class="from-project">in <a href="/projects/{{ msg.project_id }}">{{ project_name }}</a></span>
                     </div>
                     <div class="preview">{{ msg.content[:200] }}{% if msg.content|length > 200 %}...{% endif %}</div>
-                    <div class="message-time" style="font-size: 0.75rem; margin-top: 0.25rem;">{{ msg.created_at }}</div>
+                    <div class="message-time" class="text-muted-sm mt-1">{{ msg.created_at }}</div>
                 </div>
-                <div style="display: flex; gap: 0.5rem; align-items: flex-start;">
-                    <a href="/projects/{{ msg.project_id }}" class="btn btn-primary" style="font-size: 0.8rem;">View</a>
-                    <button class="btn" style="font-size: 0.8rem;"
+                <div class="btn-group">
+                    <a href="/projects/{{ msg.project_id }}" class="btn btn-primary" class="btn-sm">View</a>
+                    <button class="btn" class="btn-sm"
                         hx-post="/messages/{{ msg.id }}/read"
                         hx-swap="outerHTML">✓</button>
                 </div>
