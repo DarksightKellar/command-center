@@ -4,6 +4,8 @@ import pathlib
 
 import aiosqlite
 
+# ── Schema ──────────────────────────────────────────────────────────────
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,8 +46,54 @@ CREATE TABLE IF NOT EXISTS project_hidden (
     project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
     hidden INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT DEFAULT (datetime('now'))
+);
 """
 
+# ── Migrations ─────────────────────────────────────────────────────────
+
+MIGRATIONS: list[tuple[int, str]] = [
+    (
+        1,
+        "ALTER TABLE projects ADD COLUMN kanban_board_slug TEXT",
+    ),
+]
+
+
+async def _run_migrations(db: aiosqlite.Connection) -> None:
+    """Apply pending schema migrations in order."""
+    cursor = await db.execute(
+        "SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1"
+    )
+    row = await cursor.fetchone()
+    current_version = row[0] if row else 0
+
+    for version, sql in MIGRATIONS:
+        if version <= current_version:
+            continue
+        try:
+            await db.execute(sql)
+            await db.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?)",
+                (version,),
+            )
+            await db.commit()
+        except aiosqlite.OperationalError as e:
+            if "duplicate column" in str(e).lower() or "already exists" in str(e).lower():
+                # Column already exists — mark as applied
+                await db.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)",
+                    (version,),
+                )
+                await db.commit()
+            else:
+                raise
+
+
+# ── Database ────────────────────────────────────────────────────────────
 
 class Database:
     """Async SQLite database manager with schema initialization."""
@@ -54,19 +102,13 @@ class Database:
         self.path = path
 
     async def initialize(self) -> None:
-        """Create database file, tables, and enable foreign keys."""
+        """Create database file, tables, enable foreign keys, and run migrations."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         async with aiosqlite.connect(str(self.path)) as db:
             await db.execute("PRAGMA foreign_keys = ON")
             await db.executescript(SCHEMA)
-            # Migration: add kanban_board_slug column if missing
-            try:
-                await db.execute(
-                    "ALTER TABLE projects ADD COLUMN kanban_board_slug TEXT"
-                )
-            except Exception:
-                pass  # Column already exists
             await db.commit()
+            await _run_migrations(db)
 
     def connection(self) -> "_ConnectionContext":
         """Return an async context manager for a new database connection."""
