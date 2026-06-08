@@ -4,7 +4,7 @@
         <div class="card project-card{% if show == 'hidden' %} project-hidden{% endif %}">
             <div class="project-card-header">
                 <h3><a href="/projects/{{ project.id }}">{{ project.name }}</a></h3>
-                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <div class="flex-start gap-2">
                     {% if running_projects is defined and running_projects.get(project.id) %}
                         <span class="running-indicator"
                               title="Running tasks active"

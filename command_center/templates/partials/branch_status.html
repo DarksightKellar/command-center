@@ -31,49 +31,49 @@
     {% set has_progress = progress_wts or progress_branches %}
 
     {% if has_pending or has_progress %}
-    <div class="card" style="margin-bottom: 1.5rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-            <h3 style="font-size: 1rem; margin: 0;">🌿 Pending Work</h3>
+    <div class="card" class="mb-4">
+        <div class="message-thread-header">
+            <h3 class="card-title">🌿 Pending Work</h3>
         </div>
 
         {% if has_pending %}
-            <div style="margin-bottom: 0.75rem;">
-                <strong style="font-size:0.85rem;">⏳ Pending:</strong>
+            <div class="mb-3">
+                <strong class="text-sm font-bold">⏳ Pending:</strong>
                 {% for wt in pending_wts %}
-                    <div style="font-size:0.85rem;padding:0.25rem 0;">
-                        <div style="display:flex;justify-content:space-between;">
+                    <div class="branch-item">
+                        <div class="flex-between">
                             <span>📁 <code>{{ wt.branch }}</code></span>
-                            <span style="color:var(--text-muted);font-size:0.8rem;">{{ wt.path }}</span>
+                            <span class="text-muted-sm">{{ wt.path }}</span>
                         </div>
                         {% if wt.desc %}
-                            <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
+                            <div class="meta-text">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
                         {% endif %}
                     </div>
                 {% endfor %}
                 {% for b in pending_branches %}
-                    <div style="font-size:0.85rem;padding:0.25rem 0;">
-                        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+                    <div class="branch-item">
+                        <div class="branch-item-row">
                             <div>
                                 <span>🔀 <code>{{ b.name }}</code>
                                 {% if b.pushed %}
-                                    <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
+                                    <span class="badge-xs text-success">pushed ✓</span>
                                 {% else %}
-                                    <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
+                                    <span class="badge-xs text-warning">local only ⚠</span>
                                 {% endif %}
                                 </span>
                                 {% if b.desc %}
-                                    <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">{{ b.desc[:120] }}{% if b.desc|length > 120 %}…{% endif %}</div>
+                                    <div class="meta-text">{{ b.desc[:120] }}{% if b.desc|length > 120 %}…{% endif %}</div>
                                 {% endif %}
                             </div>
-                            <span style="display:flex;align-items:center;gap:0.5rem;">
+                            <span class="flex-start gap-2">
                                 {% if b.dirty %}
-                                    <span style="font-size:0.7rem;color:var(--warning);">dirty ⚠</span>
+                                    <span class="text-xs text-warning">dirty ⚠</span>
                                 {% else %}
-                                    <span style="font-size:0.75rem;color:var(--text-muted);white-space:nowrap;">needs merge</span>
+                                    <span class="text-muted-sm nowrap">needs merge</span>
                                     <form method="POST" action="/projects/{{ project.id }}/branches/{{ b.name }}/merge"
                                           onsubmit="return confirm('Merge branch {{ b.name }} into master?')"
-                                          style="display:inline;">
-                                        <button class="btn btn-primary" style="font-size:0.7rem;padding:0.2rem 0.45rem;">Merge</button>
+                                          class="inline-form">
+                                        <button class="btn btn-primary" class="btn-xs">Merge</button>
                                     </form>
                                 {% endif %}
                             </span>
@@ -84,50 +84,50 @@
         {% endif %}
 
         {% if has_progress %}
-            <div style="margin-top: {{ '0.75rem' if has_pending else '0' }};">
-                <strong style="font-size:0.85rem;">🔄 In Progress:</strong>
+            <div class="{% if has_pending %}mt-3{% endif %}">
+                <strong class="text-sm font-bold">🔄 In Progress:</strong>
                 {% for wt in progress_wts %}
-                    <div style="font-size:0.85rem;padding:0.25rem 0;">
-                        <div style="display:flex;justify-content:space-between;">
+                    <div class="branch-item">
+                        <div class="flex-between">
                             <span>
                                 📁 <code>{{ wt.branch }}</code>
                                 {% set kstatus = kanban_status.get(wt.branch, '') %}
                                 {% if kstatus == 'running' %}
-                                    <span class="status-badge status-active" style="font-size:0.6rem;">running</span>
+                                    <span class="status-badge status-active" class="badge-sm">running</span>
                                 {% elif kstatus == 'blocked' %}
-                                    <span class="status-badge status-blocked" style="font-size:0.6rem;">blocked</span>
+                                    <span class="status-badge status-blocked" class="badge-sm">blocked</span>
                                 {% endif %}
                             </span>
-                            <span style="color:var(--text-muted);font-size:0.8rem;">{{ wt.path }}</span>
+                            <span class="text-muted-sm">{{ wt.path }}</span>
                         </div>
                         {% if wt.desc %}
-                            <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
+                            <div class="meta-text">{{ wt.desc[:120] }}{% if wt.desc|length > 120 %}…{% endif %}</div>
                         {% endif %}
                     </div>
                 {% endfor %}
                 {% for b in progress_branches %}
-                    <div style="font-size:0.85rem;padding:0.25rem 0;">
-                        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+                    <div class="branch-item">
+                        <div class="branch-item-row">
                             <div>
                                 <span>🔀 <code>{{ b.name }}</code>
                                 {% set kstatus = kanban_status.get(b.name, '') %}
                                 {% if kstatus == 'running' %}
-                                    <span class="status-badge status-active" style="font-size:0.6rem;">running</span>
+                                    <span class="status-badge status-active" class="badge-sm">running</span>
                                 {% elif kstatus == 'blocked' %}
-                                    <span class="status-badge status-blocked" style="font-size:0.6rem;">blocked</span>
+                                    <span class="status-badge status-blocked" class="badge-sm">blocked</span>
                                 {% endif %}
                                 {% if b.pushed %}
-                                    <span style="color:var(--success);font-size:0.75rem;">pushed ✓</span>
+                                    <span class="badge-xs text-success">pushed ✓</span>
                                 {% else %}
-                                    <span style="color:var(--warning);font-size:0.75rem;">local only ⚠</span>
+                                    <span class="badge-xs text-warning">local only ⚠</span>
                                 {% endif %}
                                 </span>
                                 {% if b.desc %}
-                                    <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">{{ b.desc[:120] }}{% if b.desc|length > 120 %}…{% endif %}</div>
+                                    <div class="meta-text">{{ b.desc[:120] }}{% if b.desc|length > 120 %}…{% endif %}</div>
                                 {% endif %}
                             </div>
-                            <span style="display:flex;align-items:center;gap:0.5rem;">
-                                <span style="font-size:0.75rem;color:var(--text-muted);white-space:nowrap;">needs merge</span>
+                            <span class="flex-start gap-2">
+                                <span class="text-muted-sm nowrap">needs merge</span>
                             </span>
                         </div>
                     </div>
@@ -136,7 +136,7 @@
         {% endif %}
 
         {% if not has_pending and not has_progress %}
-            <div style="color:var(--text-muted);font-size:0.85rem;padding:0.5rem 0;">Nothing pending</div>
+            <div class="text-muted-sm p-2">Nothing pending</div>
         {% endif %}
     </div>
     {% endif %}

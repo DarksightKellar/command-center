@@ -3,7 +3,7 @@
 <div class="dashboard">
     <div class="page-header">
         <h2>Projects</h2>
-        <div style="display: flex; gap: 0.5rem;">
+        <div class="btn-group">
             <button
                 class="btn"
                 hx-get="/projects/partial/list?show=visible"
@@ -37,7 +37,7 @@
         </div>
     </div>
 
-    <div id="add-project-form" class="card hidden toggle-target" style="margin-bottom: 1.5rem;">
+    <div id="add-project-form" class="card hidden toggle-target mb-4">
         <h3>Add Project</h3>
         <form hx-post="/projects" hx-target="#project-list" hx-swap="innerHTML" hx-on::after-request="this.reset()">
             <div class="form-group">
